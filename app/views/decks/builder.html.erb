@@ -8,6 +8,7 @@
      data-deck-builder-save-url-value="<%= @deck.persisted? ? deck_path(@deck) : decks_path %>"
      data-deck-builder-save-method-value="<%= @deck.persisted? ? 'PATCH' : 'POST' %>"
      data-deck-builder-generate-url-value="<%= generate_decks_path %>"
+     data-deck-builder-improve-url-value="<%= improve_decks_path %>"
      data-deck-builder-deck-id-value="<%= @deck.id %>">
 
   <%= render "decks/browser" %>
@@ -38,6 +39,18 @@
     </div>
 
     <div class="tab-body" data-tab-panel="stats" hidden>
+      <div class="diag-head">
+        <h4>Diagnostic</h4>
+      </div>
+      <div class="diag-picker">
+        <select class="arch-select" data-deck-builder-target="diagArchetype" data-action="deck-builder#renderAll"
+                data-empty-desc="Les repères suivent l'archétype déduit de ton deck.">
+          <option value="">Auto (déduit du deck)</option>
+          <option>Aggro</option><option>Tempo</option><option>Midrange</option>
+          <option>Contrôle</option><option>Rampe</option><option>Combo</option>
+        </select>
+      </div>
+      <div data-deck-builder-target="diag"></div>
       <div data-deck-builder-target="stats"></div>
     </div>
 
@@ -51,7 +64,7 @@
           <% end %>
         </div>
         <label>Archétype
-          <select data-deck-builder-target="aiArchetype">
+          <select class="arch-select" data-deck-builder-target="aiArchetype" data-empty-desc="Claude choisit l'archétype le plus adapté à tes cartes.">
             <option value="">Peu importe</option>
             <option>Aggro</option><option>Tempo</option><option>Midrange</option>
             <option>Contrôle</option><option>Rampe</option><option>Combo</option>
@@ -67,6 +80,20 @@
         </div>
       </div>
       <div data-deck-builder-target="aiResult"></div>
+
+      <div class="ai-form stack improve-box">
+        <h4>Améliorer mon deck</h4>
+        <p class="muted small">Claude lit ton deck et son diagnostic (onglet Stats), puis propose des échanges
+          avec tes cartes disponibles. Tu choisis lesquels appliquer.</p>
+        <label>Objectif (optionnel) <input type="text" data-deck-builder-target="improveGoal" placeholder="ex : plus rapide, meilleur contre les decks contrôle…"></label>
+        <div class="row">
+          <label class="inline">Échanges max
+            <select data-deck-builder-target="improveMax"><option>3</option><option selected>6</option><option>10</option></select>
+          </label>
+          <button class="btn btn-primary" data-action="deck-builder#improve" data-deck-builder-target="aiBtn">Améliorer mon deck</button>
+        </div>
+      </div>
+      <div data-deck-builder-target="improveResult"></div>
     </div>
   </aside>
 </div>

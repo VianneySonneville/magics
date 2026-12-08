@@ -28,6 +28,34 @@ function karstenSources(pips, cmc) {
 
 // minuscules sans accents, pour comparer des mots
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+// Rôle d'une carte, déduit de son texte anglais (approximation par expressions régulières).
+const ROLE_RX = {
+  removal: /\b(destroy|exile) (up to (one|two|three) )?(another )?target (creature|permanent|nonland|artifact|enchantment|planeswalker|attacking|blocking|tapped)|\bdeals? (\d+|x|that much) damage to (any target|target (creature|planeswalker|attacking|blocking|player or planeswalker)|each (creature|opponent's creature)|up to)|target creature( an opponent controls)? gets -\d+\/-\d+|\bfights? (target|up to one target|another target)|deals damage equal to its power to (target|another target|up to one)|\bcounter target (spell|creature|noncreature|activated)|return (target|up to (one|two) target) (creature|nonland permanent|permanent)s?( an opponent controls)? to (its|their) owners?'? hands?|(each opponent|target (player|opponent)) sacrifices/i,
+  draw: /\bdraws? (a|an|one|two|three|four|five|x|that many|cards equal)\b[^.]*\bcards?\b|\binvestigate\b|create (a|two) clue|look at the top [^.]{0,40}put [^.]{0,40}into your hand|exile the top [^.]{0,80}you may (play|cast)/i,
+  selection: /\b(scry|surveil)\b/i,
+  ramp: /\badd \{[wubrgc]\}|\badd (one|two|three) mana|search your library for (a|up to (one|two)) (basic )?(land|forest|plains|island|swamp|mountain)|create (a|two|three) treasure/i,
+}
+
+// Repères par archétype (fourchettes issues de mtg-master / mtg-skills, ajustées pour 60 cartes).
+const ARCHETYPES = {
+  Aggro:    { avg: [1.8, 2.8], lands: [20, 22], early: 12, top: 1,  threats: [20, 28], removal: 4,  draw: 0 },
+  Tempo:    { avg: [2.0, 3.0], lands: [20, 22], early: 10, top: 2,  threats: [12, 18], removal: 6,  draw: 4 },
+  Midrange: { avg: [2.5, 3.5], lands: [23, 25], early: 8,  top: 4,  threats: [14, 20], removal: 8,  draw: 4 },
+  "Contrôle": { avg: [2.8, 3.8], lands: [25, 27], early: 6, top: 6, threats: [4, 8], removal: 10, draw: 6 },
+  Rampe:    { avg: [3.0, 4.2], lands: [24, 27], early: 6,  top: 10, threats: [6, 10], removal: 4,  draw: 2, ramp: 8 },
+  Combo:    { avg: [2.0, 3.2], lands: [18, 24], early: 8,  top: 3,  threats: [0, 60], removal: 2,  draw: 6 },
+}
+
+// Principe de chaque archétype (affiché sous les sélecteurs).
+const ARCHETYPE_INFO = {
+  Aggro: "Gagner vite (tours 4-6) avec beaucoup de petites créatures agressives et des dégâts directs. Courbe très basse, peu de terrains.",
+  Tempo: "Poser quelques menaces efficaces tôt, puis les protéger et ralentir l'adversaire avec des sorts bon marché (contresorts, renvois en main, retraits).",
+  Midrange: "Deck équilibré : des créatures solides à 2-4 manas et des retraits. Plus gros que l'aggro, plus rapide que le contrôle.",
+  "Contrôle": "Survivre puis gagner tard : beaucoup de retraits, contresorts et pioche, et seulement quelques conditions de victoire puissantes.",
+  Rampe: "Accélérer son mana (créatures à mana, recherche de terrains, trésors) pour jouer très tôt de grosses menaces.",
+  Combo: "Assembler une combinaison de cartes précise qui gagne la partie ; le reste du deck sert à piocher, chercher et protéger les pièces.",
+}
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 const manaIcon = (sym) => `<img class="mana" src="https://svgs.scryfall.io/card-symbols/${sym.replace("/", "").toUpperCase()}.svg" alt="{${esc(sym)}}">`
 const manaCost = (cost) => (cost || "").match(/\{[^}]+\}/g)?.map((s) => manaIcon(s.slice(1, -1))).join("") || ""
@@ -52,17 +80,19 @@ const hyper = (n, good, draw, k) => (binom(good, k) * binom(n - good, draw - k))
 export default class extends Controller {
   static values = {
     mode: String, collectionUrl: String, deck: Object, saveUrl: String, saveMethod: String,
-    generateUrl: String, deckId: Number,
+    generateUrl: String, improveUrl: String, deckId: Number,
   }
   static targets = [
     "q", "colors", "colorMode", "type", "subtype", "cmc", "rarity", "minAvail", "legalOnly", "sort", "deckOnly",
     "grid", "info", "more", "preview", "langBtn",
     "name", "format", "saveBtn", "status", "summary", "list", "stats", "tabCount",
     "aiColors", "aiArchetype", "aiTribes", "aiSynergy", "aiLands", "aiExtra", "aiBtn", "aiResult",
+    "diagArchetype", "diag", "improveGoal", "improveMax", "improveResult",
   ]
 
   async connect() {
     this.building = this.modeValue === "build"
+    this.element.querySelectorAll("select.arch-select").forEach((sel) => this.buildArchPicker(sel))
     this.lang = localStorage.getItem("magics-lang") || "fr"
     this.updateLangBtn()
     this.selectedColors = new Set()
@@ -93,6 +123,7 @@ export default class extends Controller {
 
   disconnect() {
     window.removeEventListener("beforeunload", this.beforeUnload)
+    this.cardTip?.remove()
   }
 
   // ---------- Filtres et grille ----------
@@ -456,6 +487,7 @@ export default class extends Controller {
 
   renderStats() {
     const s = this.computeStats()
+    this.renderDiag(s)
     const n = s.total
     const handLands = n >= 7 ? [0, 1, 2, 3, 4, 5, 6, 7].map((k) => hyper(n, s.lands, 7, k)) : []
     const good = handLands.slice(2, 5).reduce((a, b) => a + b, 0)
@@ -547,6 +579,259 @@ export default class extends Controller {
 
   get csrf() {
     return document.querySelector('meta[name="csrf-token"]')?.content
+  }
+
+  // ---------- Diagnostic ----------
+
+  roleOf(e) {
+    if (!e._roles) {
+      const text = e.oracle_text || ""
+      e._roles = e.primary_type === "Land" ? {} : Object.fromEntries(Object.entries(ROLE_RX).map(([k, rx]) => [k, rx.test(text)]))
+    }
+    return e._roles
+  }
+
+  computeDiagnostics(s) {
+    const c = { removal: 0, draw: 0, selection: 0, ramp: 0, threats: 0, creatures: 0, early: 0, top: 0 }
+    for (const { entry: e, qty } of this.deck.values()) {
+      if (e.primary_type === "Land") continue
+      const r = this.roleOf(e)
+      for (const k of ["removal", "draw", "selection", "ramp"]) if (r[k]) c[k] += qty
+      if (e.primary_type === "Creature") c.creatures += qty
+      if (["Creature", "Planeswalker"].includes(e.primary_type) || /Vehicle/.test(e.type_line || "")) c.threats += qty
+      if (e.cmc <= 2) c.early += qty
+      if (e.cmc >= 6) c.top += qty
+    }
+    const chosen = this.hasDiagArchetypeTarget ? this.diagArchetypeTarget.value : ""
+    const inferred = c.ramp >= 8 ? "Rampe"
+      : c.creatures >= 20 && s.avgCmc <= 2.8 ? "Aggro"
+      : c.creatures <= 10 && c.removal >= 10 ? "Contrôle"
+      : s.avgCmc <= 3.0 && c.draw + c.selection >= 6 && c.creatures <= 18 ? "Tempo"
+      : "Midrange"
+    const archetype = chosen || inferred
+    const t = ARCHETYPES[archetype]
+    const fmt = (x) => x.toFixed(2).replace(".", ",")
+    const range = (v, [lo, hi]) => (v < lo ? "low" : v > hi ? "high" : "ok")
+    const rows = []
+    const add = (label, value, target, status, hint) => rows.push({ label, value, target, status, hint })
+
+    add("Total", s.total, "60", s.total === 60 ? "ok" : "bad", s.total < 60 ? `il manque ${60 - s.total} carte(s)` : s.total > 60 ? `${s.total - 60} carte(s) de trop` : "")
+    const avgSt = range(s.avgCmc, t.avg)
+    add("Coût moyen des sorts", fmt(s.avgCmc), `${fmt(t.avg[0])} – ${fmt(t.avg[1])}`, avgSt === "ok" ? "ok" : "warn",
+      avgSt === "high" ? "deck trop lourd pour l'archétype" : avgSt === "low" ? "courbe très basse : vérifie la puissance en fin de partie" : "")
+    const landSt = range(s.lands, t.lands)
+    add("Terrains", s.lands, `${t.lands[0]} – ${t.lands[1]}`, landSt === "ok" ? "ok" : "warn",
+      landSt === "low" ? "risque de manquer de terrains" : landSt === "high" ? "risque d'engorgement (trop de terrains)" : "")
+    add("Jeux à 2 manas ou moins", c.early, `≥ ${t.early}`, c.early >= t.early ? "ok" : "warn", c.early < t.early ? "début de partie trop faible" : "")
+    add("Cartes à 6 manas ou plus", c.top, `≤ ${t.top}`, c.top <= t.top ? "ok" : "warn", c.top > t.top ? "fin de courbe trop chargée" : "")
+    const thrSt = range(c.threats, t.threats)
+    add(archetype === "Contrôle" ? "Menaces / conditions de victoire" : "Menaces (créatures, planeswalkers)", c.threats,
+      `${t.threats[0]} – ${t.threats[1]}`, thrSt === "ok" ? "ok" : "warn",
+      thrSt === "low" ? "pas assez de menaces" : thrSt === "high" ? "beaucoup de menaces, peu de place pour l'interaction" : "")
+    add("Retraits / interaction", c.removal, `≥ ${t.removal}`, c.removal >= t.removal ? "ok" : "warn", c.removal < t.removal ? "pas assez de réponses aux menaces adverses" : "")
+    if (t.draw) add("Pioche / avantage de cartes", c.draw, `≥ ${t.draw}`, c.draw >= t.draw ? "ok" : "warn", c.draw < t.draw ? "risque de tomber à court de cartes" : "")
+    if (c.selection) add("Sélection (regard, surveillance)", c.selection, "—", "info", "")
+    if (t.ramp) add("Accélération de mana", c.ramp, `≥ ${t.ramp}`, c.ramp >= t.ramp ? "ok" : "warn", c.ramp < t.ramp ? "pas assez d'accélérateurs pour une rampe" : "")
+    const short = Object.entries(s.requirements).filter(([col, r]) => (s.sources[col] || 0) < r.need)
+    if (Object.keys(s.requirements).length) {
+      add("Sources de couleur", short.length ? short.map(([col, r]) => `${COLOR_FR[col]} ${s.sources[col] || 0}/${r.need}`).join(", ") : "suffisantes",
+        "Karsten", short.length ? "warn" : "ok", short.length ? "certaines cartes seront souvent bloquées" : "")
+    }
+    return { archetype, inferred: !chosen, counts: c, rows }
+  }
+
+  renderDiag(s) {
+    if (!this.hasDiagTarget) return
+    if (!s.total) { this.diagTarget.innerHTML = '<p class="muted small">Ajoute des cartes pour voir le diagnostic.</p>'; return }
+    const d = this.computeDiagnostics(s)
+    this.lastDiag = d
+    const icon = { ok: '<span class="ok">✓</span>', warn: '<span class="warnc">⚠</span>', bad: '<span class="bad">✗</span>', info: '<span class="muted">·</span>' }
+    this.diagTarget.innerHTML = `
+      ${d.inferred ? `<p class="archetype-info">${esc(d.archetype)} : ${esc(ARCHETYPE_INFO[d.archetype] || "")}</p>` : ""}
+      <p class="small muted">Repères pour un deck <b>${esc(d.archetype)}</b>${d.inferred ? " (archétype déduit du deck)" : ""}.</p>
+      <table class="stats-table diag-table"><tbody>
+        ${d.rows.map((r) => `<tr class="diag-${r.status}"><td>${icon[r.status]}</td><td>${esc(r.label)}${r.hint ? `<small>${esc(r.hint)}</small>` : ""}</td>
+          <td><b>${esc(String(r.value))}</b></td><td class="muted">${esc(r.target)}</td></tr>`).join("")}
+      </tbody></table>
+      <p class="small muted">Retraits, pioche et accélération sont détectés automatiquement à partir du texte des cartes : c'est une estimation.</p>`
+  }
+
+  // Lignes du diagnostic envoyées à Claude pour l'amélioration.
+  diagnosticLines() {
+    const d = this.computeDiagnostics(this.computeStats())
+    return [`Archétype ${d.inferred ? "déduit" : "choisi"} : ${d.archetype}`,
+      ...d.rows.map((r) => `${r.status === "ok" ? "✓" : r.status === "info" ? "·" : "⚠"} ${r.label} : ${r.value} (repère ${r.target})${r.hint ? ` — ${r.hint}` : ""}`)]
+  }
+
+  // Remplace un <select> d'archétype par une liste déroulante avec la description de chaque option.
+  // Le <select> reste dans la page (caché) et garde la valeur : le reste du code le lit comme avant.
+  buildArchPicker(sel) {
+    sel.hidden = true
+    const emptyDesc = sel.dataset.emptyDesc || ""
+    const desc = (opt) => (opt.value ? ARCHETYPE_INFO[opt.value] || "" : emptyDesc)
+    const picker = document.createElement("div")
+    picker.className = "arch-picker"
+    const render = () => {
+      const current = sel.selectedOptions[0]
+      picker.innerHTML = `
+        <button type="button" class="arch-current"><span><b>${esc(current.text)}</b><small>${esc(desc(current))}</small></span><i>▾</i></button>
+        <div class="arch-list" hidden>
+          ${[...sel.options].map((o) => `<button type="button" class="arch-opt ${o.selected ? "on" : ""}" data-value="${esc(o.value)}">
+            <b>${esc(o.text)}</b><small>${esc(desc(o))}</small></button>`).join("")}
+        </div>`
+      const list = picker.querySelector(".arch-list")
+      picker.querySelector(".arch-current").addEventListener("click", () => (list.hidden = !list.hidden))
+      list.querySelectorAll(".arch-opt").forEach((b) => b.addEventListener("click", () => {
+        sel.value = b.dataset.value
+        sel.dispatchEvent(new Event("change", { bubbles: true }))
+        render()
+      }))
+    }
+    render()
+    sel.after(picker)
+    // fermer la liste en cliquant ailleurs
+    document.addEventListener("click", (ev) => {
+      if (!picker.contains(ev.target)) picker.querySelector(".arch-list").hidden = true
+    })
+  }
+
+  // ---------- Amélioration par Claude ----------
+
+  async improve() {
+    if (this.total === 0) { this.improveResultTarget.innerHTML = '<p class="bad">Le deck est vide.</p>'; return }
+    const d = this.computeDiagnostics(this.computeStats())
+    const body = {
+      cards: [...this.deck.values()].map((s) => ({ name: s.entry.name, quantity: s.qty })),
+      format: this.formatTarget.value, archetype: d.archetype, diagnostics: this.diagnosticLines(),
+      goal: this.improveGoalTarget.value, max_swaps: this.improveMaxTarget.value,
+      deck_id: this.deckIdValue || null,
+    }
+    this.aiBtnTargets.forEach((b) => (b.disabled = true))
+    const started = Date.now()
+    const tick = () => {
+      this.improveResultTarget.innerHTML = `<div class="loading"><span class="spinner"></span> Claude analyse ton deck… ${Math.round((Date.now() - started) / 1000)}s</div>`
+    }
+    tick()
+    const timer = setInterval(tick, 1000)
+    try {
+      const res = await fetch(this.improveUrlValue, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": this.csrf },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Erreur")
+      this.swaps = data.swaps.map((sw) => ({ ...sw, state: "pending" }))
+      this.improveData = data
+      this.renderImprove()
+    } catch (err) {
+      this.improveResultTarget.innerHTML = `<p class="bad">${esc(err.message)}</p>`
+    } finally {
+      clearInterval(timer)
+      this.aiBtnTargets.forEach((b) => (b.disabled = false))
+    }
+  }
+
+  swapLabel(name, fr) {
+    return esc(this.lang === "fr" && fr ? fr : name)
+  }
+
+  renderImprove() {
+    const data = this.improveData
+    const rows = this.swaps.map((sw, i) => `
+      <div class="swap swap-${sw.state}">
+        <div class="swap-cards">
+          ${sw.remove ? `<span class="swap-out" data-card="${esc(sw.remove)}">−${sw.remove_quantity} ${this.swapLabel(sw.remove, sw.remove_fr)}</span>` : ""}
+          ${sw.add ? `<span class="swap-in" data-card="${esc(sw.add)}">+${sw.add_quantity} ${this.swapLabel(sw.add, sw.add_fr)}</span>` : ""}
+        </div>
+        <p class="small">${esc(sw.reason || "")}</p>
+        ${sw.state === "pending"
+          ? `<div class="row"><button class="btn btn-sm btn-primary" data-action="deck-builder#applySwap" data-index="${i}">Appliquer</button>
+             <button class="btn btn-sm btn-ghost" data-action="deck-builder#skipSwap" data-index="${i}">Ignorer</button></div>`
+          : `<span class="small ${sw.state === "applied" ? "ok" : sw.state === "failed" ? "bad" : "muted"}">${
+              sw.state === "applied" ? "✓ appliqué" : sw.state === "failed" ? `✗ ${esc(sw.error)}` : "ignoré"}</span>`}
+      </div>`).join("")
+    const pending = this.swaps.some((sw) => sw.state === "pending")
+    const warnings = (data.warnings || []).map((w) => `<li>${esc(w)}</li>`).join("")
+    const via = data.backend === "api" ? "API Anthropic" : "Claude Code"
+    this.improveResultTarget.innerHTML = `
+      <div class="ai-result">
+        <h4>Bilan</h4><p class="prewrap small">${esc(data.assessment || "")}</p>
+        <h4>Échanges proposés (${this.swaps.length})</h4>
+        ${rows || '<p class="small">Aucun échange : Claude estime que le deck est déjà bien construit avec tes cartes.</p>'}
+        ${pending && this.swaps.length > 1 ? `<button class="btn" data-action="deck-builder#applyAllSwaps">Tout appliquer</button>` : ""}
+        ${warnings ? `<h4>Ignorés</h4><ul class="small">${warnings}</ul>` : ""}
+        <p class="small muted">Via ${via}. Survole un nom de carte pour la voir. Pense à enregistrer le deck après avoir appliqué les échanges.</p>
+      </div>`
+    this.hideCardTip()
+    this.improveResultTarget.querySelectorAll("[data-card]").forEach((el) => {
+      el.addEventListener("mouseenter", () => this.showCardTip(el))
+      el.addEventListener("mouseleave", () => this.hideCardTip())
+    })
+  }
+
+  // Infobulle avec l'image de la carte, affichée à gauche du panneau du deck, à hauteur du nom survolé.
+  showCardTip(el) {
+    const name = el.dataset.card
+    const entry = this.byName.get(name) || this.deck.get(name)?.entry
+    if (!entry || !this.dimg(entry)) return
+    if (!this.cardTip) {
+      this.cardTip = document.createElement("div")
+      this.cardTip.className = "card-tip"
+      document.body.appendChild(this.cardTip)
+    }
+    const owned = entry.is_basic ? "∞" : `${entry.available} dispo / ${entry.owned} possédée(s)`
+    const inDeck = this.deck.get(entry.name)?.qty || 0
+    this.cardTip.innerHTML = `<img src="${esc(this.dimg(entry))}" alt="${esc(this.dn(entry))}">
+      <div class="small">${esc(this.dn(entry))} · ${owned} · dans le deck : ${inDeck}</div>`
+    const panel = this.element.querySelector(".deck-panel").getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const width = 280, height = 420
+    this.cardTip.style.left = `${Math.max(8, panel.left - width - 14)}px`
+    this.cardTip.style.top = `${Math.min(Math.max(8, r.top - 60), window.innerHeight - height - 8)}px`
+    this.cardTip.classList.toggle("tip-out", el.classList.contains("swap-out"))
+    this.cardTip.hidden = false
+  }
+
+  hideCardTip() {
+    if (this.cardTip) this.cardTip.hidden = true
+  }
+
+  applySwap(e) {
+    this.doSwap(this.swaps[+e.currentTarget.dataset.index])
+    this.renderImprove()
+  }
+
+  skipSwap(e) {
+    this.swaps[+e.currentTarget.dataset.index].state = "skipped"
+    this.renderImprove()
+  }
+
+  applyAllSwaps() {
+    for (const sw of this.swaps) if (sw.state === "pending") this.doSwap(sw)
+    this.renderImprove()
+  }
+
+  doSwap(sw) {
+    const outSlot = sw.remove && this.deck.get(sw.remove)
+    const inEntry = sw.add && (this.byName.get(sw.add) || this.deck.get(sw.add)?.entry)
+    if (sw.remove && (!outSlot || outSlot.qty < sw.remove_quantity)) return Object.assign(sw, { state: "failed", error: "carte à retirer absente du deck" })
+    if (sw.add && !inEntry) return Object.assign(sw, { state: "failed", error: "carte à ajouter introuvable" })
+    if (inEntry && (this.deck.get(inEntry.name)?.qty || 0) + sw.add_quantity > this.maxFor(inEntry)) {
+      return Object.assign(sw, { state: "failed", error: "limite d'exemplaires atteinte" })
+    }
+    if (outSlot) {
+      outSlot.qty -= sw.remove_quantity
+      if (outSlot.qty <= 0) this.deck.delete(sw.remove)
+    }
+    if (inEntry) {
+      const slot = this.deck.get(inEntry.name) || { entry: inEntry, qty: 0 }
+      slot.qty += sw.add_quantity
+      slot.role = "Ajout proposé par Claude"
+      this.deck.set(inEntry.name, slot)
+    }
+    sw.state = "applied"
+    this.changed()
   }
 
   // ---------- Claude ----------

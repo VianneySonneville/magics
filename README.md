@@ -61,6 +61,12 @@ Les terrains de base sont ajoutés automatiquement et considérés comme illimit
   - « Générer un deck complet » remplace le contenu du deck.
   - « Compléter mon deck » garde les cartes déjà posées et complète jusqu'à 60.
 
+  « Améliorer mon deck » envoie le deck et son diagnostic à Claude, qui propose des échanges (−2 X / +2 Y) avec
+  les cartes disponibles ; chaque échange s'applique d'un clic.
+- L'onglet **Stats** commence par un **diagnostic** selon l'archétype (déduit ou choisi) : coût moyen, terrains,
+  jeux à 2 manas ou moins, cartes à 6+, menaces, retraits, pioche, accélération, sources de couleur.
+  Les rôles (retrait, pioche…) sont détectés par expressions régulières sur le texte des cartes.
+
   Le résultat est vérifié côté serveur : noms existants, quantités disponibles, 4 exemplaires maximum, total de 60. Il est ensuite chargé dans le deck pour que tu le relises avant d'enregistrer.
 
 ## Organisation du code
@@ -70,7 +76,9 @@ Les terrains de base sont ajoutés automatiquement et considérés comme illimit
 | `app/services/manabox_importer.rb` | Lecture du CSV ManaBox, regroupement par Scryfall ID |
 | `app/services/scryfall_client.rb` / `scryfall_sync.rb` | Appels Scryfall (`/cards/collection`, lots de 75) et stockage |
 | `app/services/collection_index.rb` | Collection regroupée par nom, avec possédées / utilisées / disponibles |
-| `app/services/deck_generator.rb` | Prompt, appel à Claude (sortie JSON structurée) et correction du résultat |
+| `app/services/claude_runner.rb` | Appel à Claude : API Anthropic ou Claude Code (`claude -p`), sortie JSON structurée |
+| `app/services/deck_generator.rb` | Génération / complétion de deck et correction du résultat |
+| `app/services/deck_improver.rb` | Propositions d'échanges de cartes, vérifiées |
 | `app/javascript/controllers/deck_builder_controller.js` | Constructeur : filtres, deck et statistiques dans le navigateur |
 
 Les règles de construction données à Claude (terrains par archétype, sources de couleur) s'inspirent des skills

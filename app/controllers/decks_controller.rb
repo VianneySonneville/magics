@@ -52,7 +52,19 @@ class DecksController < ApplicationController
       locked: p[:locked] || [], exclude_deck_id: p[:deck_id]
     ).call
     render json: result
-  rescue DeckGenerator::Error => e
+  rescue ClaudeRunner::Error => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  # POST /decks/improve  (JSON)
+  def improve
+    p = params.permit(:format, :archetype, :goal, :deck_id, :max_swaps, diagnostics: [], cards: %i[name quantity])
+    result = DeckImprover.new(
+      cards: p[:cards] || [], format: p[:format], archetype: p[:archetype], diagnostics: p[:diagnostics] || [],
+      goal: p[:goal], deck_id: p[:deck_id], max_swaps: p[:max_swaps].presence || 6
+    ).call
+    render json: result
+  rescue ClaudeRunner::Error => e
     render json: { error: e.message }, status: :unprocessable_entity
   end
 

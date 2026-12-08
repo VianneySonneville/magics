@@ -7,16 +7,12 @@
 #
 # `locked` : cartes déjà présentes dans le deck (mode « compléter ») ; Claude les garde et complète.
 # Le résultat est vérifié côté Ruby (noms connus, 4 exemplaires max, disponibilité, 60 cartes).
-require "open3"
-require "tmpdir"
-
 class DeckGenerator
-  MODEL = "claude-opus-5-5".freeze
+  include DeckAi
   DECK_SIZE = 60
   MAX_COPIES = 4
-  POOL_TEXT_LIMIT = 320
 
-  class Error < StandardError; end
+  Error = ClaudeRunner::Error
 
   OUTPUT_SCHEMA = {
     type: "object",
@@ -88,86 +84,15 @@ class DeckGenerator
     @index = CollectionIndex.new(exclude_deck_id: exclude_deck_id)
   end
 
-  # Moteur utilisé : l'API Anthropic si une clé est configurée, sinon Claude Code en local
-  # (`claude -p`, avec le compte claude.ai de l'utilisateur). Forçable avec DECK_GENERATOR_BACKEND=api|claude_code.
-  def self.backend
-    forced = ENV["DECK_GENERATOR_BACKEND"].to_s
-    return forced.to_sym if %w[api claude_code].include?(forced)
-    ENV["ANTHROPIC_API_KEY"].present? ? :api : :claude_code
-  end
-
   def call
     pool = build_pool
     raise Error, "Aucune carte disponible ne correspond à ces critères." if pool.empty?
 
-    data, usage = self.class.backend == :api ? via_api(pool) : via_claude_code(pool)
-    repair(data).merge(usage: usage, backend: self.class.backend)
+    data, usage = ClaudeRunner.new.call(system: SYSTEM_PROMPT, prompt: user_prompt(pool), schema: OUTPUT_SCHEMA)
+    repair(data).merge(usage: usage, backend: usage[:backend])
   end
 
   private
-
-  # ---- Moteur 1 : API Anthropic (clé dans .env) ----
-
-  def via_api(pool)
-    message = request_claude(pool)
-    raise Error, "Claude a refusé la demande (#{message.stop_details&.category})." if message.stop_reason == :refusal
-    raise Error, "Réponse tronquée (max_tokens atteint)." if message.stop_reason == :max_tokens
-
-    text = message.content.select { |b| b.type == :text }.map(&:text).join
-    [JSON.parse(text), { input_tokens: message.usage.input_tokens, output_tokens: message.usage.output_tokens }]
-  rescue JSON::ParserError
-    raise Error, "Réponse de Claude illisible."
-  rescue Anthropic::Errors::AuthenticationError, Anthropic::Errors::PermissionDeniedError
-    raise Error, "Clé API Anthropic invalide : vérifie ANTHROPIC_API_KEY dans le fichier .env."
-  rescue Anthropic::Errors::RateLimitError
-    raise Error, "Limite de requêtes Anthropic atteinte, réessaie dans un moment."
-  rescue Anthropic::Errors::APIConnectionError
-    raise Error, "Impossible de joindre l'API Anthropic (connexion)."
-  rescue Anthropic::Errors::APIStatusError => e
-    raise Error, "Erreur API Anthropic (#{e.status}) : #{e.message}"
-  end
-
-  # ---- Moteur 2 : Claude Code en mode non interactif ----
-
-  CLAUDE_CODE_TIMEOUT = 600 # secondes
-
-  def via_claude_code(pool)
-    bin = claude_code_bin or
-      raise Error, "Ni clé API (ANTHROPIC_API_KEY) ni Claude Code (commande `claude`) trouvés."
-    cmd = [
-      "timeout", CLAUDE_CODE_TIMEOUT.to_s, bin, "-p",
-      "--output-format", "json",
-      "--json-schema", OUTPUT_SCHEMA.to_json,
-      "--model", ENV.fetch("CLAUDE_CODE_MODEL", "opus"),
-      "--effort", "high",
-      "--tools", "",                 # aucun outil : Claude ne fait que raisonner sur la liste fournie
-      "--strict-mcp-config",         # pas de serveurs MCP
-      "--no-session-persistence",
-      "--system-prompt", SYSTEM_PROMPT
-    ]
-    env = { "ANTHROPIC_API_KEY" => nil } # utilise la connexion claude.ai de Claude Code
-    out, err, status = Dir.mktmpdir("magics-claude") do |dir|
-      # dossier vide : aucun CLAUDE.md ni réglage de projet n'est chargé
-      Open3.capture3(env, *cmd, stdin_data: user_prompt(pool), chdir: dir)
-    end
-    raise Error, "Claude Code n'a pas répondu en #{CLAUDE_CODE_TIMEOUT / 60} minutes." if status.exitstatus == 124
-
-    result = JSON.parse(out) rescue nil
-    unless status.success? && result && !result["is_error"] && result["structured_output"].is_a?(Hash)
-      detail = result&.dig("result").presence || err.presence || out
-      raise Error, "Claude Code a échoué : #{detail.to_s.strip[0, 400]}"
-    end
-    usage = result["usage"] || {}
-    [result["structured_output"],
-     { input_tokens: usage["input_tokens"].to_i + usage["cache_read_input_tokens"].to_i + usage["cache_creation_input_tokens"].to_i,
-       output_tokens: usage["output_tokens"].to_i, duration_s: (result["duration_ms"].to_i / 1000.0).round }]
-  end
-
-  def claude_code_bin
-    [ENV["CLAUDE_CODE_BIN"], File.expand_path("~/.local/bin/claude")].compact.find { |p| File.executable?(p) } ||
-      ENV["PATH"].to_s.split(":").map { |d| File.join(d, "claude") }.find { |p| File.executable?(p) }
-  end
-
 
   # Cartes disponibles, légales dans le format, dans les couleurs demandées (+ celles des cartes imposées).
   def build_pool
@@ -183,21 +108,6 @@ class DeckGenerator
     end.map do |e|
       [e, e.available - locked_qty[e.name].to_i]
     end
-  end
-
-  def request_claude(pool)
-    client = Anthropic::Client.new
-    stream = client.beta.messages.stream(
-      model: MODEL,
-      max_tokens: 32_000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: :default, # si le modèle refuse, l'API relance la requête sur un modèle de secours
-      thinking: { type: "adaptive" },
-      output_config: { effort: "high", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
-      system_: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: user_prompt(pool) }]
-    )
-    stream.accumulated_message
   end
 
   def user_prompt(pool)
@@ -234,14 +144,6 @@ class DeckGenerator
       Format : Nom | coût | type | F/E | texte | dispo (exemplaires utilisables en plus des cartes imposées)
       #{pool.map { |e, avail| pool_line(e, avail) }.join("\n")}
     TXT
-  end
-
-  def pool_line(e, avail)
-    stats = e.power ? "#{e.power}/#{e.toughness}" : (e.loyalty ? "loyauté #{e.loyalty}" : "-")
-    text = e.oracle_text.to_s.gsub(/\s+/, " ")
-    text = "#{text[0, POOL_TEXT_LIMIT]}…" if text.size > POOL_TEXT_LIMIT
-    dispo = e.is_basic ? "illimité" : avail
-    "#{e.name} | #{e.mana_cost.presence || '-'} | #{e.type_line} | #{stats} | #{text} | #{dispo}"
   end
 
   # Vérifie et corrige la réponse : noms, quantités, disponibilité, cartes imposées, total de 60.
@@ -293,17 +195,6 @@ class DeckGenerator
         { name: name, scryfall_id: e.scryfall_id, quantity: s[:qty].to_i, role: s[:role] }
       end
     }
-  end
-
-  def build_lookup
-    h = {}
-    @index.entries.each do |e|
-      h[e.printed_name.downcase] ||= e if e.printed_name.present?
-      # cartes double face : « Front // Back » accessible aussi par le nom de face avant
-      h[e.name.split(" // ").first.downcase] ||= e
-    end
-    @index.entries.each { |e| h[e.name.downcase] = e }
-    h
   end
 
   BASIC_FOR = { "W" => "Plains", "U" => "Island", "B" => "Swamp", "R" => "Mountain", "G" => "Forest" }.freeze

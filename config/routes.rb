@@ -7,6 +7,7 @@ Rails.application.routes.draw do
 
   resources :decks do
     post :generate, on: :collection             # génération / complétion par Claude
+    post :improve, on: :collection              # échanges de cartes proposés par Claude
     post :duplicate, on: :member
   end
 
