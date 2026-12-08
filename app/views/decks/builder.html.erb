@@ -1,0 +1,72 @@
+<% content_for :title, @deck.persisted? ? "#{@deck.name} · édition" : "Nouveau deck" %>
+<% content_for :main_class, "builder-main" %>
+
+<div class="builder" data-controller="deck-builder"
+     data-deck-builder-mode-value="build"
+     data-deck-builder-collection-url-value="<%= collection_path(format: :json, exclude_deck: @deck.id) %>"
+     data-deck-builder-deck-value="<%= @deck.persisted? ? @deck.as_builder_json.to_json : { name: @deck.name, format: @deck.format, cards: [] }.to_json %>"
+     data-deck-builder-save-url-value="<%= @deck.persisted? ? deck_path(@deck) : decks_path %>"
+     data-deck-builder-save-method-value="<%= @deck.persisted? ? 'PATCH' : 'POST' %>"
+     data-deck-builder-generate-url-value="<%= generate_decks_path %>"
+     data-deck-builder-deck-id-value="<%= @deck.id %>">
+
+  <%= render "decks/browser" %>
+
+  <aside class="deck-panel">
+    <div class="deck-head">
+      <input type="text" class="deck-name" data-deck-builder-target="name" data-action="input->deck-builder#markDirty" placeholder="Nom du deck">
+      <div class="row">
+        <select data-deck-builder-target="format" data-action="change->deck-builder#formatChanged" title="Format">
+          <option value="">Libre</option>
+          <% Card::ARENA_FORMATS.each do |k, v| %><option value="<%= k %>"><%= v %></option><% end %>
+        </select>
+        <button class="btn btn-primary" data-action="deck-builder#save" data-deck-builder-target="saveBtn">Enregistrer</button>
+        <button class="btn btn-ghost" data-action="deck-builder#clear" title="Vider le deck">Vider</button>
+      </div>
+      <p class="save-status small" data-deck-builder-target="status"></p>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-action="deck-builder#tab" data-tab="deck">Deck <span data-deck-builder-target="tabCount"></span></button>
+      <button class="tab" data-action="deck-builder#tab" data-tab="stats">Stats</button>
+      <button class="tab" data-action="deck-builder#tab" data-tab="ai">✦ Claude</button>
+    </div>
+
+    <div class="tab-body" data-tab-panel="deck">
+      <div data-deck-builder-target="summary"></div>
+      <div data-deck-builder-target="list" class="deck-cards"></div>
+    </div>
+
+    <div class="tab-body" data-tab-panel="stats" hidden>
+      <div data-deck-builder-target="stats"></div>
+    </div>
+
+    <div class="tab-body" data-tab-panel="ai" hidden>
+      <div class="ai-form stack">
+        <p class="muted small">Claude construit à partir de tes cartes <b>disponibles</b> (celles qui ne sont pas déjà dans un autre deck enregistré).</p>
+        <label>Couleurs</label>
+        <div class="color-toggles" data-deck-builder-target="aiColors">
+          <% %w[W U B R G].each do |c| %>
+            <button type="button" class="color-toggle" data-color="<%= c %>" data-action="deck-builder#toggleAiColor" title="<%= ApplicationHelper::COLOR_NAMES[c] %>"><%= mana_icon(c) %></button>
+          <% end %>
+        </div>
+        <label>Archétype
+          <select data-deck-builder-target="aiArchetype">
+            <option value="">Peu importe</option>
+            <option>Aggro</option><option>Tempo</option><option>Midrange</option>
+            <option>Contrôle</option><option>Rampe</option><option>Combo</option>
+          </select>
+        </label>
+        <label>Tribus / types de créatures <input type="text" data-deck-builder-target="aiTribes" placeholder="ex : Elfe, Sorcier"></label>
+        <label>Synergie recherchée <input type="text" data-deck-builder-target="aiSynergy" placeholder="ex : regard + pioche, sacrifice, +1/+1…"></label>
+        <label>Nombre de terrains (optionnel) <input type="number" min="14" max="30" data-deck-builder-target="aiLands" placeholder="auto"></label>
+        <label>Autres consignes <textarea rows="2" data-deck-builder-target="aiExtra" placeholder="ex : peu de cartes à 5+, éviter les mythiques…"></textarea></label>
+        <div class="row">
+          <button class="btn btn-primary" data-action="deck-builder#generate" data-mode="full" data-deck-builder-target="aiBtn">Générer un deck complet</button>
+          <button class="btn" data-action="deck-builder#generate" data-mode="complete" data-deck-builder-target="aiBtn">Compléter mon deck</button>
+        </div>
+      </div>
+      <div data-deck-builder-target="aiResult"></div>
+    </div>
+  </aside>
+</div>

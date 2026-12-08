@@ -1,0 +1,7 @@
+<div class="panel-head">
+  <h1>Mes decks</h1>
+  <%= link_to "+ Nouveau deck", new_deck_path, class: "btn btn-primary" %>
+</div>
+<p class="muted">Les cartes utilisées dans ces decks ne sont plus comptées comme disponibles pour les autres decks
+  ni pour le générateur. Supprimer un deck libère ses cartes.</p>
+<%= render "list", decks: @decks %>

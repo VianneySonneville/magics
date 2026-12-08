@@ -1,0 +1,8 @@
+<% content_for :title, "Collection" %>
+<% content_for :main_class, "builder-main" %>
+<div class="builder browse-only" data-controller="deck-builder"
+     data-deck-builder-mode-value="browse"
+     data-deck-builder-collection-url-value="<%= collection_path(format: :json) %>"
+     data-deck-builder-deck-value='{"cards":[]}'>
+  <%= render "decks/browser" %>
+</div>

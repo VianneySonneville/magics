@@ -1,0 +1,73 @@
+<section class="hero">
+  <div>
+    <h1>Ta collection Arena</h1>
+    <p class="muted">Importe ton export ManaBox, construis tes decks de 60 cartes avec les statistiques en direct,
+      et laisse Claude générer ou compléter un deck avec les cartes encore disponibles.</p>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><span class="kpi-value"><%= @unique %></span><span class="kpi-label">cartes uniques</span></div>
+    <div class="kpi"><span class="kpi-value"><%= @copies %></span><span class="kpi-label">exemplaires</span></div>
+    <div class="kpi"><span class="kpi-value"><%= Deck.count %></span><span class="kpi-label">decks</span></div>
+  </div>
+</section>
+
+<div class="grid-2">
+  <section class="panel">
+    <h2>Importer un CSV ManaBox</h2>
+    <p class="muted small">Dans ManaBox : Collection → ⋯ → Exporter → CSV. Le fichier doit contenir la colonne
+      <code>Scryfall ID</code>. Les infos de chaque carte (coût, types, rareté, images…) sont ensuite récupérées sur Scryfall.</p>
+    <%= form_with url: import_path, multipart: true, class: "stack" do |f| %>
+      <%= f.file_field :file, accept: ".csv,text/csv", required: true %>
+      <div class="row">
+        <label><%= f.radio_button :mode, "replace", checked: true %> Remplacer la collection</label>
+        <label><%= f.radio_button :mode, "merge" %> Ajouter à la collection</label>
+      </div>
+      <%= f.submit "Importer", class: "btn btn-primary" %>
+    <% end %>
+  </section>
+
+  <section class="panel" data-controller="sync-status" data-sync-status-url-value="<%= sync_path(format: :json) %>"
+           data-sync-status-running-value="<%= @sync[:running] %>">
+    <h2>Données Scryfall</h2>
+    <div data-sync-status-target="box">
+      <% if @sync[:running] %>
+        <p>Synchronisation en cours… <%= @sync[:done] %>/<%= @sync[:total] %></p>
+      <% elsif @missing.positive? %>
+        <p class="warn"><%= @missing %> carte(s) de la collection sans données Scryfall.</p>
+      <% elsif @unique.positive? %>
+        <p class="ok">Toutes les cartes de la collection sont à jour.</p>
+      <% else %>
+        <p class="muted">Aucune carte importée pour l'instant.</p>
+      <% end %>
+      <% if @sync[:error] %><p class="warn">Dernière erreur : <%= @sync[:error] %></p><% end %>
+      <% if @sync[:not_found].present? %><p class="warn small">Introuvables : <%= @sync[:not_found].join(", ") %></p><% end %>
+    </div>
+    <div class="progress" data-sync-status-target="bar" hidden><div></div></div>
+    <div class="row">
+      <%= button_to "Récupérer les cartes manquantes", sync_path, class: "btn", form: { data: { turbo: false } } %>
+      <%= button_to "Tout re-télécharger", sync_path(force: 1), class: "btn btn-ghost", form: { data: { turbo: false } } %>
+    </div>
+
+    <% if @by_type.any? %>
+      <h3>Répartition</h3>
+      <div class="chips">
+        <% @by_type.sort_by { |t, _| Card::TYPES.keys.index(t) || 99 }.each do |t, n| %>
+          <span class="chip"><%= type_fr(t) %> <b><%= n %></b></span>
+        <% end %>
+      </div>
+      <div class="chips">
+        <% %w[common uncommon rare mythic].each do |r| %>
+          <span class="chip rarity-<%= r %>"><%= rarity_fr(r) %> <b><%= @by_rarity[r].to_i %></b></span>
+        <% end %>
+      </div>
+    <% end %>
+  </section>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Derniers decks</h2>
+    <%= link_to "Tous les decks →", decks_path %>
+  </div>
+  <%= render "decks/list", decks: @decks %>
+</section>

@@ -1,0 +1,77 @@
+# Magics : deck builder MTG Arena
+
+Application Rails locale pour :
+
+- importer sa collection depuis un export CSV **ManaBox** ;
+- récupérer automatiquement sur **Scryfall** les infos de chaque carte (coût, types, sous-types, rareté, texte, légalités, images) et les stocker en base SQLite ;
+- construire des decks de 60 cartes avec statistiques en direct (types, couleurs, courbe de mana, terrains conseillés, sources de couleur, probabilités de main de départ) et filtres (couleurs, type, tribu, coût, rareté, nombre d'exemplaires disponibles, légalité) ;
+- enregistrer ses decks (les cartes utilisées dans un deck ne sont plus « disponibles » pour les autres) et les exporter au format Arena ;
+- **générer** un deck ou **compléter** un deck en cours avec Claude, à partir des cartes encore disponibles.
+
+## Installation
+
+```bash
+bundle install
+bin/rails db:prepare
+```
+
+### Générateur de decks : deux moteurs possibles
+
+- **Claude Code** (par défaut, sans clé API) : l'appli lance `claude -p` en local et utilise ta connexion claude.ai
+  (plan Team/Pro/Max). Il suffit que Claude Code soit installé et connecté.
+- **API Anthropic** : si `ANTHROPIC_API_KEY` est défini dans `.env`, l'API est utilisée à la place.
+
+Variables optionnelles dans `.env` : `DECK_GENERATOR_BACKEND=api|claude_code` pour forcer un moteur,
+`CLAUDE_CODE_MODEL=opus` (modèle utilisé par Claude Code), `CLAUDE_CODE_BIN=/chemin/vers/claude`.
+
+## Lancement
+
+```bash
+bin/rails server
+```
+
+Puis ouvrir http://localhost:3000.
+
+## Importer sa collection
+
+1. Dans ManaBox : exporter la collection en CSV. Le fichier doit avoir la colonne `Scryfall ID`.
+2. Sur la page d'accueil, choisir le fichier puis cliquer sur « Importer ». Les données Scryfall sont récupérées en arrière-plan, et une barre de progression s'affiche.
+
+Ou en ligne de commande :
+
+```bash
+bin/rails "magics:import[/chemin/vers/export.csv]"         # remplace la collection
+bin/rails "magics:import[/chemin/vers/export.csv,merge]"   # ajoute à la collection
+FORCE=1 bin/rails magics:sync                              # re-télécharge toutes les données Scryfall
+```
+
+Les terrains de base sont ajoutés automatiquement et considérés comme illimités, comme sur Arena.
+
+## Construire un deck
+
+- **Clic** sur une carte : ajouter un exemplaire. **Clic droit** : retirer un exemplaire.
+- Le badge `2/4` d'une carte indique les exemplaires disponibles sur les exemplaires possédés. Les exemplaires utilisés dans d'autres decks enregistrés sont déduits.
+- Le deck est limité à 4 exemplaires par carte, sauf pour les terrains de base, et aux exemplaires disponibles.
+- L'onglet **Stats** affiche :
+  - la courbe de mana ;
+  - le nombre de terrains conseillé : 24 pour un coût moyen de 3, ±1 par point d'écart ;
+  - les sources de couleur nécessaires selon les tableaux de Frank Karsten ;
+  - la probabilité d'avoir 2 à 4 terrains en main de départ.
+- L'onglet **✦ Claude** génère un deck à partir de critères : couleurs, archétype, tribus, synergie, nombre de terrains, consignes libres.
+  - « Générer un deck complet » remplace le contenu du deck.
+  - « Compléter mon deck » garde les cartes déjà posées et complète jusqu'à 60.
+
+  Le résultat est vérifié côté serveur : noms existants, quantités disponibles, 4 exemplaires maximum, total de 60. Il est ensuite chargé dans le deck pour que tu le relises avant d'enregistrer.
+
+## Organisation du code
+
+| Fichier | Rôle |
+|---|---|
+| `app/services/manabox_importer.rb` | Lecture du CSV ManaBox, regroupement par Scryfall ID |
+| `app/services/scryfall_client.rb` / `scryfall_sync.rb` | Appels Scryfall (`/cards/collection`, lots de 75) et stockage |
+| `app/services/collection_index.rb` | Collection regroupée par nom, avec possédées / utilisées / disponibles |
+| `app/services/deck_generator.rb` | Prompt, appel à Claude (sortie JSON structurée) et correction du résultat |
+| `app/javascript/controllers/deck_builder_controller.js` | Constructeur : filtres, deck et statistiques dans le navigateur |
+
+Les règles de construction données à Claude (terrains par archétype, sources de couleur) s'inspirent des skills
+[mtg-master](https://github.com/m-sahin/mtg-master) (MIT) et [mtg-skills](https://github.com/dan-blanchard/mtg-skills) (0BSD).

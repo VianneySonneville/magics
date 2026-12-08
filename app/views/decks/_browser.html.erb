@@ -1,0 +1,51 @@
+<aside class="card-preview" data-deck-builder-target="preview">
+  <p class="muted small pv-empty">Survole une carte pour l'afficher ici en grand, avec ses caractéristiques et la définition de ses capacités.</p>
+</aside>
+<section class="browser">
+  <div class="filters">
+    <label class="inline deck-only build-only" title="N'afficher que les cartes du deck en cours">
+      <input type="checkbox" data-deck-builder-target="deckOnly" data-action="deck-builder#filter"> Mon deck
+    </label>
+    <input type="search" placeholder="Rechercher (nom, type, texte)…" data-deck-builder-target="q" data-action="input->deck-builder#filter" class="grow">
+    <div class="color-toggles" data-deck-builder-target="colors">
+      <% %w[W U B R G C].each do |c| %>
+        <button type="button" class="color-toggle" data-color="<%= c %>" data-action="deck-builder#toggleColor" title="<%= ApplicationHelper::COLOR_NAMES[c] %>"><%= mana_icon(c) %></button>
+      <% end %>
+    </div>
+    <select data-deck-builder-target="colorMode" data-action="deck-builder#filter" title="Mode de filtre des couleurs">
+      <option value="subset">Dans ces couleurs</option>
+      <option value="any">Contient une de</option>
+      <option value="all">Contient toutes</option>
+      <option value="exact">Exactement</option>
+    </select>
+    <select data-deck-builder-target="type" data-action="deck-builder#filter">
+      <option value="">Tous types</option>
+      <% Card::TYPES.each do |k, v| %><option value="<%= k %>"><%= v %></option><% end %>
+    </select>
+    <input type="text" placeholder="Tribu (Elf…)" data-deck-builder-target="subtype" data-action="input->deck-builder#filter" class="w-sm">
+    <select data-deck-builder-target="cmc" data-action="deck-builder#filter">
+      <option value="">Coût</option>
+      <% (0..6).each do |n| %><option value="<%= n %>"><%= n == 6 ? "6+" : n %></option><% end %>
+    </select>
+    <select data-deck-builder-target="rarity" data-action="deck-builder#filter">
+      <option value="">Rareté</option>
+      <option value="common">Commune</option><option value="uncommon">Peu commune</option>
+      <option value="rare">Rare</option><option value="mythic">Mythique</option>
+    </select>
+    <label class="inline" title="Nombre minimum d'exemplaires disponibles">Dispo ≥
+      <input type="number" min="0" max="4" value="1" class="w-xs" data-deck-builder-target="minAvail" data-action="input->deck-builder#filter">
+    </label>
+    <label class="inline"><input type="checkbox" checked data-deck-builder-target="legalOnly" data-action="deck-builder#filter"> Légales dans le format</label>
+    <select data-deck-builder-target="sort" data-action="deck-builder#filter">
+      <option value="cmc">Tri : coût</option>
+      <option value="name">Tri : nom</option>
+      <option value="available">Tri : dispo</option>
+      <option value="rarity">Tri : rareté</option>
+    </select>
+    <button class="btn btn-ghost btn-sm" data-action="deck-builder#resetFilters">Réinitialiser</button>
+    <button class="btn btn-sm" data-action="deck-builder#toggleLang" data-deck-builder-target="langBtn" title="Langue des cartes (VF / VO)">VF</button>
+  </div>
+  <p class="muted small browser-info" data-deck-builder-target="info">Chargement de la collection…</p>
+  <div class="card-grid" data-deck-builder-target="grid"></div>
+  <div class="center"><button class="btn" hidden data-deck-builder-target="more" data-action="deck-builder#more">Afficher plus</button></div>
+</section>

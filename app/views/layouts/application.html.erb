@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <title><%= content_for(:title) || "Magics · Deck builder Arena" %></title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <%= csrf_meta_tags %>
+    <%= csp_meta_tag %>
+    <%= yield :head %>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml">
+    <%= stylesheet_link_tag :app, "data-turbo-track": "reload" %>
+    <%= javascript_importmap_tags %>
+  </head>
+
+  <body>
+    <header class="topbar">
+      <%= link_to root_path, class: "brand" do %><span class="brand-mark">✦</span> Magics<% end %>
+      <nav>
+        <%= link_to "Accueil", root_path, class: ("active" if current_page?(root_path)) %>
+        <%= link_to "Collection", collection_path, class: ("active" if current_page?(collection_path)) %>
+        <%= link_to "Mes decks", decks_path, class: ("active" if controller_name == "decks" && action_name == "index") %>
+        <%= link_to "+ Nouveau deck", new_deck_path, class: "btn btn-primary btn-sm" %>
+      </nav>
+    </header>
+
+    <% if notice || alert %>
+      <div class="flash <%= alert ? 'flash-alert' : 'flash-notice' %>" data-controller="flash"><%= notice || alert %></div>
+    <% end %>
+
+    <main class="<%= content_for(:main_class) || 'container' %>">
+      <%= yield %>
+    </main>
+  </body>
+</html>

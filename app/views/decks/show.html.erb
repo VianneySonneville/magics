@@ -1,0 +1,38 @@
+<% content_for :title, @deck.name %>
+<div class="panel-head">
+  <div>
+    <h1><%= @deck.name %></h1>
+    <p class="muted"><%= Card::ARENA_FORMATS[@deck.format] || "Libre" %> · <%= @deck.total_cards %> cartes</p>
+  </div>
+  <div class="row">
+    <%= link_to "Modifier", edit_deck_path(@deck), class: "btn btn-primary" %>
+  </div>
+</div>
+
+<% if @deck.strategy.present? %>
+  <section class="panel"><h2>Stratégie</h2><p class="prewrap"><%= @deck.strategy %></p></section>
+<% end %>
+
+<div class="grid-2">
+  <section class="panel">
+    <% Card::TYPES.keys.push("Other").each do |type| %>
+      <% next unless (dcs = @groups[type]) %>
+      <h3><%= type_fr(type) %> (<%= dcs.sum(&:quantity) %>)</h3>
+      <ul class="plain-list">
+        <% dcs.each do |dc| %>
+          <li><b><%= dc.quantity %></b> <%= dc.card.display_name %><% if dc.card.display_name != dc.card.name %> <span class="muted small">(<%= dc.card.name %>)</span><% end %> <span class="cost"><%= mana_symbols(dc.card.mana_cost) %></span></li>
+        <% end %>
+      </ul>
+    <% end %>
+  </section>
+  <section class="panel" data-controller="clipboard">
+    <div class="panel-head">
+      <h2>Export Arena</h2>
+      <button class="btn" data-action="clipboard#copy">Copier</button>
+    </div>
+    <p class="muted small">Dans Arena : Decks → Importer, après avoir copié ce texte. Les noms restent en anglais, Arena les reconnaît quelle que soit la langue du client.</p>
+    <textarea readonly rows="24" data-clipboard-target="source">Deck
+<% @deck.deck_cards.includes(:card).sort_by { |dc| [dc.card.primary_type == "Land" ? 1 : 0, dc.card.cmc, dc.card.name] }.each do |dc| %><%= dc.quantity %> <%= dc.card.name %> (<%= dc.card.set_code.to_s.upcase %>) <%= dc.card.collector_number %>
+<% end %></textarea>
+  </section>
+</div>

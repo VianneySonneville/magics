@@ -1,0 +1,28 @@
+<% if decks.empty? %>
+  <p class="muted">Aucun deck pour l'instant. <%= link_to "Créer un deck", new_deck_path %></p>
+<% else %>
+  <div class="deck-list">
+    <% decks.each do |deck| %>
+      <% total = deck.deck_cards.sum(&:quantity) %>
+      <% cover = deck.deck_cards.map(&:card).reject { |c| c.primary_type == "Land" }.max_by { |c| [%w[mythic rare uncommon common].reverse.index(c.rarity).to_i, c.cmc] } %>
+      <article class="deck-tile">
+        <%= link_to edit_deck_path(deck), class: "deck-cover", style: ("background-image:url('#{cover.image_art_crop}')" if cover&.image_art_crop) do %>
+          <span class="deck-count <%= 'ok' if total == 60 %>"><%= total %>/60</span>
+        <% end %>
+        <div class="deck-info">
+          <h3><%= link_to deck.name, edit_deck_path(deck) %></h3>
+          <div class="deck-meta">
+            <span><%= color_pips(deck.deck_cards.flat_map { |dc| dc.card.color_identity }.uniq.sort_by { |c| "WUBRG".index(c) }) %></span>
+            <span class="muted small"><%= Card::ARENA_FORMATS[deck.format] || "Libre" %> · modifié le <%= l(deck.updated_at, format: "%d/%m/%Y") %></span>
+          </div>
+          <div class="row small">
+            <%= link_to "Voir / exporter", deck_path(deck) %>
+            <%= button_to "Dupliquer", duplicate_deck_path(deck), class: "link" %>
+            <%= button_to "Supprimer", deck_path(deck), method: :delete, class: "link danger",
+                  form: { data: { turbo_confirm: "Supprimer « #{deck.name} » ? Ses cartes redeviendront disponibles." } } %>
+          </div>
+        </div>
+      </article>
+    <% end %>
+  </div>
+<% end %>
