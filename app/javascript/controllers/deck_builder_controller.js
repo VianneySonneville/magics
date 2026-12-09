@@ -135,7 +135,7 @@ export default class extends Controller {
     "grid", "info", "more", "preview", "langBtn",
     "name", "format", "saveBtn", "status", "summary", "list", "stats", "tabCount",
     "aiColors", "aiArchetype", "aiTribes", "aiSynergy", "aiLands", "aiExtra", "aiBtn", "aiResult",
-    "diagArchetype", "diag", "improveGoal", "improveMax", "improveResult", "analysisResult",
+    "diagArchetype", "diag", "improveGoal", "improveMax", "improveResult", "analysisResult", "validated", "validatedHint",
   ]
 
   async connect() {
@@ -155,6 +155,8 @@ export default class extends Controller {
       this.nameTarget.value = this.deckValue.name || ""
       this.formatTarget.value = this.deckValue.format ?? ""
       this.strategy = this.deckValue.strategy || ""
+      this.validatedTarget.checked = !!this.deckValue.validated
+      this.updateValidatedHint()
     }
 
     await this.loadCollection()
@@ -304,7 +306,7 @@ export default class extends Controller {
   tileHtml(e) {
     const inDeck = this.deck.get(e.name)?.qty || 0
     const avail = e.is_basic ? "∞" : `${e.available}/${e.owned}`
-    const usedTitle = e.used_in?.length ? ` · utilisée dans : ${e.used_in.map((d) => `${d.name} (${d.quantity})`).join(", ")}` : ""
+    const usedTitle = e.used_in?.length ? ` · réservée par : ${e.used_in.map((d) => `${d.name} (${d.quantity})`).join(", ")}` : ""
     const img = this.dimg(e)
       ? `<img src="${esc(this.dimg(e))}" loading="lazy" alt="${esc(this.dn(e))}">`
       : `<div class="noimg">${esc(this.dn(e))}<br>${manaCost(e.mana_cost)}</div>`
@@ -351,7 +353,8 @@ export default class extends Controller {
         <span>Dispo <b>${e.is_basic ? "∞" : e.available}</b></span>
         <span>Autres decks <b>${e.used || 0}</b></span>
       </div>
-      ${usedIn ? `<div class="small muted">Utilisée dans : ${usedIn}</div>` : ""}
+      ${usedIn ? `<div class="small muted">Réservée par : ${usedIn}</div>` : ""}
+      ${(e.draft_in || []).length ? `<div class="small muted">Aussi dans les brouillons : ${e.draft_in.map((d) => `${esc(d.name)} (${d.quantity})`).join(", ")}</div>` : ""}
       ${keywords ? `<h4>Capacités</h4><div class="kw-list">${keywords}</div>` : ""}`
   }
 
@@ -401,6 +404,12 @@ export default class extends Controller {
       if (this.improveData) this.renderImprove()
       if (this.generatedData) this.renderGeneratedText(this.generatedData)
     }
+  }
+
+  updateValidatedHint() {
+    if (!this.hasValidatedHintTarget) return
+    this.validatedHintTarget.textContent = this.validatedTarget.checked
+      ? "· cartes réservées" : "· brouillon : cartes encore disponibles ailleurs"
   }
 
   updateLangBtn() {
@@ -453,6 +462,7 @@ export default class extends Controller {
 
   markDirty() {
     this.dirty = true
+    this.updateValidatedHint()
     if (this.hasStatusTarget) this.statusTarget.textContent = "Modifications non enregistrées"
   }
 
@@ -630,7 +640,7 @@ export default class extends Controller {
         headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": this.csrf },
         body: JSON.stringify({
           deck: {
-            name, format: this.formatTarget.value, strategy: this.strategy,
+            name, format: this.formatTarget.value, strategy: this.strategy, validated: this.validatedTarget.checked,
             cards: [...this.deck.values()].map((s) => ({ scryfall_id: s.entry.scryfall_id, quantity: s.qty })),
           },
         }),
@@ -638,7 +648,9 @@ export default class extends Controller {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Erreur d'enregistrement")
       this.dirty = false
-      this.flashStatus(data.message)
+      this.validatedTarget.checked = !!data.validated
+      this.updateValidatedHint()
+      this.flashStatus(data.message, !!data.warning)
       if (this.saveMethodValue === "POST") {
         // Le deck existe désormais : on passe en mode édition (URL et méthode).
         this.saveUrlValue = data.url.replace(/\/edit$/, "")
@@ -857,11 +869,16 @@ export default class extends Controller {
     let odds = sy.payoff_odds
     if (odds == null && pay > 0) odds = Math.round((1 - hyper(DECK_SIZE, pay, 10, 0)) * 100)
     const cls = !en ? "" : pay >= 8 ? "ok" : pay >= 6 ? "warn" : "bad"
+    const ratio = en + pay ? Math.round((en / (en + pay)) * 100) : 0
+    const ratioCls = ratio > 65 ? "bad" : ratio >= 45 ? "ok" : "warn"
     const counts = en || pay ? `<p class="small"><b>${en}</b> activateur(s) · <b class="${cls}">${pay}</b> récompense(s)
+      · ratio <span class="${ratioCls}" title="Repère : 50/50 à 60/40">${ratio}/${100 - ratio}</span>
       ${pay ? ` · <span class="${cls}">${odds} %</span> de chances d'avoir une récompense au tour 4` : ""}</p>` : ""
     return `<div class="analysis-block">
       <div class="a-title small">Synergie${sy.engine ? ` : ${this.cardText(sy.engine)}` : ""}</div>
       ${counts}
+      ${(sy.exploits || []).length ? `<div class="small"><b>Comment la ressource est exploitée :</b><ul>${sy.exploits.map((x) =>
+        `<li>${this.cardText(x.moment)}${(x.cards || []).length ? ` — ${x.cards.map((n) => this.cardText(n)).join(", ")}` : ""}</li>`).join("")}</ul></div>` : ""}
       ${sy.comment ? `<p class="small">${this.cardText(sy.comment)}</p>` : ""}
       ${sy.backup_plan ? `<p class="small"><b>Plan B :</b> ${this.cardText(sy.backup_plan)}</p>` : ""}
     </div>`

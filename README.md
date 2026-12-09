@@ -60,7 +60,10 @@ Les terrains de base sont ajoutés automatiquement et considérés comme illimit
 ## Construire un deck
 
 - **Clic** sur une carte : ajouter un exemplaire. **Clic droit** : retirer un exemplaire.
-- Le badge `2/4` d'une carte indique les exemplaires disponibles sur les exemplaires possédés. Les exemplaires utilisés dans d'autres decks enregistrés sont déduits.
+- Le badge `2/4` d'une carte indique les exemplaires disponibles sur les exemplaires possédés. Les exemplaires réservés par d'autres decks **validés** sont déduits.
+- Case **« Deck validé »** : un deck validé réserve ses cartes, qui ne sont plus disponibles pour les autres decks
+  ni pour Claude. Un deck en brouillon (par défaut) ne réserve rien. La validation est refusée si une carte est déjà
+  réservée par un autre deck validé ; le deck reste alors en brouillon et le message liste les cartes en cause.
 - Le deck est limité à 4 exemplaires par carte, sauf pour les terrains de base, et aux exemplaires disponibles.
 - L'onglet **Stats** affiche :
   - la courbe de mana ;

@@ -26,6 +26,10 @@
         <button class="btn btn-primary" data-action="deck-builder#save" data-deck-builder-target="saveBtn">Enregistrer</button>
         <button class="btn btn-ghost" data-action="deck-builder#clear" title="Vider le deck">Vider</button>
       </div>
+      <label class="inline validate-toggle" title="Validé : les cartes du deck sont réservées et ne sont plus disponibles pour construire d'autres decks. Brouillon : elles restent disponibles.">
+        <input type="checkbox" data-deck-builder-target="validated" data-action="change->deck-builder#markDirty">
+        <span>Deck validé</span> <span class="muted small" data-deck-builder-target="validatedHint"></span>
+      </label>
       <p class="save-status small" data-deck-builder-target="status"></p>
     </div>
 
@@ -78,7 +82,7 @@
 
       <div class="ai-form stack">
         <h4>Générer / compléter</h4>
-        <p class="muted small">Claude construit à partir de tes cartes <b>disponibles</b> (celles qui ne sont pas déjà dans un autre deck enregistré).</p>
+        <p class="muted small">Claude construit à partir de tes cartes <b>disponibles</b> (celles qui ne sont pas réservées par un deck <b>validé</b>).</p>
         <label>Couleurs</label>
         <div class="color-toggles" data-deck-builder-target="aiColors">
           <% %w[W U B R G].each do |c| %>

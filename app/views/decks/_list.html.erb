@@ -10,7 +10,8 @@
           <span class="deck-count <%= 'ok' if total == 60 %>"><%= total %>/60</span>
         <% end %>
         <div class="deck-info">
-          <h3><%= link_to deck.name, edit_deck_path(deck) %></h3>
+          <h3><%= link_to deck.name, edit_deck_path(deck) %>
+            <% if deck.validated? %><span class="status-badge validated" title="Cartes réservées">Validé</span><% else %><span class="status-badge draft" title="Cartes non réservées">Brouillon</span><% end %></h3>
           <div class="deck-meta">
             <span><%= color_pips(deck.colors) %></span>
             <span class="muted small"><%= Card::ARENA_FORMATS[deck.format] || "Libre" %> · modifié le <%= l(deck.updated_at, format: "%d/%m/%Y") %></span>
@@ -19,7 +20,7 @@
             <%= link_to "Voir / exporter", deck_path(deck) %>
             <%= button_to "Dupliquer", duplicate_deck_path(deck), class: "link" %>
             <%= button_to "Supprimer", deck_path(deck), method: :delete, class: "link danger",
-                  form: { data: { turbo_confirm: "Supprimer « #{deck.name} » ? Ses cartes redeviendront disponibles." } } %>
+                  form: { data: { turbo_confirm: "Supprimer « #{deck.name} » ? #{'Ses cartes redeviendront disponibles.' if deck.validated?}" } } %>
           </div>
         </div>
       </article>

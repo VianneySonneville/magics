@@ -354,3 +354,7 @@ button.profile-item:hover { background: var(--panel-2); }
 .analysis-score .small { font-size: .5em; opacity: .8; }
 .card-ref { cursor: help; border-bottom: 1px dotted var(--accent); color: var(--text); font-weight: 600; }
 .card-ref:hover { color: var(--accent-2); }
+.validate-toggle { margin-top: .45rem; color: var(--text); }
+.status-badge { font-size: .65em; font-weight: 600; padding: 1px 7px; border-radius: 999px; vertical-align: middle; margin-left: .3rem; }
+.status-badge.validated { background: #1e3a2c; border: 1px solid #2f6b4a; color: var(--ok); }
+.status-badge.draft { background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }

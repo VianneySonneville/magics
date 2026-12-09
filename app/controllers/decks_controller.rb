@@ -40,9 +40,10 @@ class DecksController < ApplicationController
     copy = @deck.dup
     copy.name = "#{@deck.name} (copie)"
     copy.analysis = copy.analyzed_at = nil
+    copy.validated = false
     copy.save!
     @deck.deck_cards.each { |dc| copy.deck_cards.create!(card_id: dc.card_id, quantity: dc.quantity) }
-    redirect_to edit_deck_path(copy), notice: "Copie créée. Attention : les cartes sont maintenant comptées deux fois."
+    redirect_to edit_deck_path(copy), notice: "Copie créée en brouillon : ses cartes ne sont pas réservées tant qu'elle n'est pas validée."
   end
 
   # POST /decks/generate  (JSON)
@@ -94,16 +95,28 @@ class DecksController < ApplicationController
   end
 
   def deck_params
-    params.require(:deck).permit(:name, :description, :format, :strategy)
+    params.require(:deck).permit(:name, :description, :format, :strategy, :validated)
   end
 
   def save_deck
     cards = params.require(:deck).fetch(:cards, []).map { |c| c.permit(:scryfall_id, :quantity).to_h.symbolize_keys }
+    conflicts = []
     Deck.transaction do
       @deck.save!
       @deck.replace_cards!(cards)
+      # Valider réserve les cartes : impossible si d'autres decks validés en utilisent déjà une partie.
+      if @deck.validated? && (conflicts = @deck.availability_conflicts).any?
+        @deck.update_column(:validated, false)
+      end
     end
-    render json: { id: @deck.id, url: edit_deck_path(@deck), message: "Deck enregistré (#{@deck.total_cards} cartes)." }
+    status = @deck.validated? ? "validé : ses cartes sont réservées" : "en brouillon"
+    message = "Deck enregistré #{status} (#{@deck.total_cards} cartes)."
+    if conflicts.any?
+      message = "Deck enregistré en brouillon : impossible de le valider, cartes déjà réservées par d'autres decks " \
+                "validés : #{conflicts.join(', ')}."
+    end
+    render json: { id: @deck.id, url: edit_deck_path(@deck), message: message, validated: @deck.validated?,
+                   warning: conflicts.any? }
   rescue ActiveRecord::RecordInvalid => e
     render json: { error: e.record.errors.full_messages.to_sentence }, status: :unprocessable_entity
   end

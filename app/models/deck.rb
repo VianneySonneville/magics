@@ -28,9 +28,20 @@ class Deck < ApplicationRecord
     end
   end
 
+  # Cartes dont le deck demande plus d'exemplaires que disponibles hors de lui (possédés − decks validés).
+  def availability_conflicts
+    index = CollectionIndex.new(profile: profile, exclude_deck_id: id)
+    deck_cards.includes(:card).filter_map do |dc|
+      e = index.by_name[dc.card.name]
+      next if e&.is_basic
+      avail = e&.available.to_i
+      "#{dc.card.display_name} (#{dc.quantity} demandés, #{avail} libres)" if dc.quantity > avail
+    end
+  end
+
   def as_builder_json
     {
-      id: id, name: name, description: description, format: format, strategy: strategy,
+      id: id, name: name, description: description, format: format, strategy: strategy, validated: validated,
       analysis: analysis, analyzed_at: analyzed_at,
       cards: deck_cards.includes(:card).map do |dc|
         c = dc.card

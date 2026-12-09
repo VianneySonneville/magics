@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_220100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_100000) do
   create_table "cards", force: :cascade do |t|
     t.string "scryfall_id"
     t.string "oracle_id"
@@ -94,6 +94,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_220100) do
     t.integer "profile_id", null: false
     t.json "analysis"
     t.datetime "analyzed_at"
+    t.boolean "validated", default: false, null: false
     t.index ["profile_id"], name: "index_decks_on_profile_id"
   end
 

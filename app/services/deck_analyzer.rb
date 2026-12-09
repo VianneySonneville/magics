@@ -34,12 +34,23 @@ class DeckAnalyzer
       archetype: { type: "string", description: "Archétype réel du deck (ex. « Aggro Boros tribal Humains »)" },
       game_plan: { type: "string", description: "Comment le deck gagne, en 3-5 phrases" },
       synergy_balance: {
-        type: "object", additionalProperties: false, required: %w[engine enablers payoffs comment],
+        type: "object", additionalProperties: false, required: %w[engine enablers payoffs exploits comment],
         properties: {
           engine: { type: "string", description: "La synergie principale, en quelques mots" },
+          exploits: {
+            type: "array",
+            description: "Moments de la vie de la ressource exploités par le deck (création, présence, coût, mort, retour…)",
+            items: {
+              type: "object", additionalProperties: false, required: %w[moment cards],
+              properties: {
+                moment: { type: "string", description: "Ex. « Quand un jeton meurt : drain de 1 »" },
+                cards: { type: "array", items: { type: "string" }, description: "Noms anglais exacts des cartes du deck" }
+              }
+            }
+          },
           enablers: { type: "integer", description: "Nombre de cartes (exemplaires) qui produisent l'effet" },
           payoffs: { type: "integer", description: "Nombre de cartes (exemplaires) qui exploitent l'effet" },
-          comment: { type: "string", description: "Le ratio est-il bon ? Que se passe-t-il sans récompense ? Plan B ?" }
+          comment: { type: "string", description: "Le ratio est-il bon ? Quels moments de la ressource ne sont pas exploités alors qu'ils pourraient l'être ? Plan B ?" }
         }
       },
       how_to_play: { type: "array", items: STR, description: "Déroulé type : début, milieu, fin de partie, pièges à éviter" },

@@ -22,9 +22,20 @@ class DeckGenerator
       deck_name: { type: "string", description: "Nom court et évocateur du deck" },
       strategy: { type: "string", description: "Plan de jeu en 3 à 6 phrases, en français" },
       synergy: {
-        type: "object", additionalProperties: false, required: %w[engine backup_plan],
+        type: "object", additionalProperties: false, required: %w[engine exploits backup_plan],
         properties: {
           engine: { type: "string", description: "La synergie : ce qui la produit, ce qui l'exploite, comment elle gagne" },
+          exploits: {
+            type: "array",
+            description: "Moments de la vie de la ressource exploités par le deck (création, présence, coût, mort, retour…)",
+            items: {
+              type: "object", additionalProperties: false, required: %w[moment cards],
+              properties: {
+                moment: { type: "string", description: "Ex. « Quand un jeton meurt : drain de 1 »" },
+                cards: { type: "array", items: { type: "string" }, description: "Noms anglais exacts des cartes du deck" }
+              }
+            }
+          },
           backup_plan: { type: "string", description: "Comment le deck joue quand la synergie n'est pas en place" }
         }
       },
@@ -226,6 +237,11 @@ class DeckGenerator
   # Équilibre activateurs / récompenses calculé sur le deck final (et non sur la parole de Claude).
   def add_synergy_check(result, synergy, warnings)
     bal = synergy_balance(result[:cards])
+    total = bal[:enablers] + bal[:payoffs]
+    if total.positive? && bal[:payoffs].positive? && bal[:enablers] > total * 0.65
+      warnings << "Paquet synergie déséquilibré : #{bal[:enablers]} activateurs pour #{bal[:payoffs]} récompenses " \
+                  "(repère : 50/50 à 60/40)."
+    end
     if bal[:enablers].positive? && bal[:payoffs] < 6
       warnings << "Seulement #{bal[:payoffs]} récompense(s) pour #{bal[:enablers]} activateur(s) : " \
                   "#{bal[:payoff_odds]} % de chances d'en avoir une au tour 4. La synergie sera souvent absente."
