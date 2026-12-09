@@ -5,7 +5,8 @@ require "csv"
 class ManaboxImporter
   class Error < StandardError; end
 
-  def initialize(csv_text, mode: :replace)
+  def initialize(csv_text, profile:, mode: :replace)
+    @profile = profile
     @text = csv_text.to_s.dup.force_encoding("UTF-8").delete_prefix("﻿")
     @mode = mode.to_sym
   end
@@ -31,9 +32,14 @@ class ManaboxImporter
     end
 
     CollectionItem.transaction do
-      CollectionItem.delete_all if @mode == :replace
+      # « Remplacer » ne supprime que ce qui vient d'un CSV : les cartes ajoutées à la main sont conservées.
+      @profile.collection_items.where(source: "csv").delete_all if @mode == :replace
       agg.each do |id, e|
-        item = CollectionItem.find_or_initialize_by(scryfall_id: id)
+        item = @profile.collection_items.find_or_initialize_by(scryfall_id: id)
+        if item.persisted? && item.source == "manual" && @mode == :replace
+          item.quantity = 0 # la carte est maintenant dans le CSV : le CSV fait foi
+        end
+        item.source = "csv"
         item.quantity = (item.persisted? ? item.quantity : 0) + e[:qty]
         item.csv_name = e[:name]
         item.foil = e[:foil]

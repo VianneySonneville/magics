@@ -47,15 +47,20 @@ class DeckImprover
       #{DeckAi::DECK_SIZE} cartes, des ajouts seuls (remove vide) ou retraits seuls (add vide) peuvent ramener le total à #{DeckAi::DECK_SIZE}.
     - Ne propose un échange que s'il apporte un vrai gain ; aucun échange si le deck est déjà optimal avec ces cartes.
 
+    #{DeckAi::SYNERGY_PRINCIPLES.gsub(/^/, '    ').strip}
+
     Priorités :
     1. Corriger les points ⚠ du diagnostic (nombre de terrains, courbe, sources de couleur, retraits, pioche…).
+       Corriger aussi un déséquilibre de synergie : trop d'activateurs pour trop peu de récompenses, ou des
+       éphémères/rituels qui ne servent pas le plan.
     2. Renforcer le plan de jeu et les synergies du deck (tribu, mécanique centrale) ; respecter l'objectif du joueur.
     3. Remplacer les cartes faibles ou trop situationnelles par de meilleures options de la réserve.
     4. Consolider : 4 exemplaires des meilleures cartes plutôt que des cartes à 1 exemplaire.
     Rédige le bilan et les raisons en français.
+    Dans tous les textes, cite les cartes par leur nom anglais exact (l'application affiche automatiquement le nom français).
   PROMPT
 
-  def initialize(cards:, format: nil, archetype: nil, diagnostics: [], goal: nil, deck_id: nil, max_swaps: 6)
+  def initialize(cards:, format: nil, archetype: nil, diagnostics: [], goal: nil, deck_id: nil, max_swaps: 6, profile:)
     @cards = Array(cards).map { |c| { name: (c[:name] || c["name"]).to_s, quantity: (c[:quantity] || c["quantity"]).to_i } }
                          .select { |c| c[:name].present? && c[:quantity].positive? }
     @format = format.presence
@@ -63,7 +68,7 @@ class DeckImprover
     @diagnostics = Array(diagnostics).map(&:to_s).reject(&:blank?)
     @goal = goal.to_s.strip
     @max_swaps = max_swaps.to_i.clamp(1, 12)
-    @index = CollectionIndex.new(exclude_deck_id: deck_id)
+    @index = CollectionIndex.new(profile: profile, exclude_deck_id: deck_id)
   end
 
   def call
@@ -76,7 +81,7 @@ class DeckImprover
   private
 
   def deck_colors(deck)
-    deck.flat_map { |e, _| Array(e.color_identity) }.uniq
+    colors_needed(deck.map(&:first))
   end
 
   # Cartes disponibles dans les couleurs du deck (et légales dans le format), hors exemplaires déjà dans le deck.
@@ -88,7 +93,7 @@ class DeckImprover
       next if extra <= 0
       next if !e.is_basic && in_deck[e.name].to_i >= DeckAi::MAX_COPIES
       next if @format && !%w[legal restricted].include?(e.legalities.to_h[@format])
-      next if colors.any? && !(Array(e.color_identity) - colors).empty?
+      next unless fits_colors?(e, colors)
       [e, extra]
     end
   end
@@ -107,14 +112,14 @@ class DeckImprover
       #{infos.map { |i| "- #{i}" }.join("\n")}
 
       ## Deck actuel (#{total} cartes)
-      Format : quantité x Nom | coût | type | F/E | texte
+      Format : quantité x Nom | coût | type | rareté | F/E | texte
       #{deck.map { |e, q| "#{q}x #{pool_line(e, nil).sub(/ \| [^|]*\z/, '')}" }.join("\n")}
 
       ## Diagnostic automatique
       #{@diagnostics.any? ? @diagnostics.map { |d| "- #{d}" }.join("\n") : "- (aucun)"}
 
       ## Réserve disponible (#{pool.size} cartes, dans les couleurs du deck)
-      Format : Nom | coût | type | F/E | texte | dispo (exemplaires ajoutables)
+      Format : Nom | coût | type | rareté | F/E | texte | dispo (exemplaires ajoutables)
       #{pool.map { |e, avail| pool_line(e, avail) }.join("\n")}
     TXT
   end

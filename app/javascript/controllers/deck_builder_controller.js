@@ -60,10 +60,58 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const manaIcon = (sym) => `<img class="mana" src="https://svgs.scryfall.io/card-symbols/${sym.replace("/", "").toUpperCase()}.svg" alt="{${esc(sym)}}">`
 const manaCost = (cost) => (cost || "").match(/\{[^}]+\}/g)?.map((s) => manaIcon(s.slice(1, -1))).join("") || ""
 
-function pipsOf(cost) {
+// Symboles colorés d'un coût : { strict: ["W"], hybrids: [["W","B"]] }.
+// {W/B} = blanc OU noir ; {W/P} (phyrexian) et {2/W} se paient sans la couleur : ignorés.
+function parseCost(cost) {
+  const strict = [], hybrids = []
+  for (const sym of (cost || "").match(/\{[^}]+\}/g) || []) {
+    const parts = sym.slice(1, -1).split("/")
+    const cols = parts.filter((p) => COLORS.includes(p))
+    if (!cols.length || parts.includes("P") || parts.some((p) => /^\d+$/.test(p))) continue
+    parts.length === 1 ? strict.push(cols[0]) : hybrids.push(cols)
+  }
+  return { strict, hybrids }
+}
+
+const isLand = (e) => e.primary_type === "Land"
+
+// Couleurs nécessaires pour lancer ces cartes (un hybride n'ajoute une couleur que si aucune option n'est déjà jouée).
+function neededColors(entries) {
+  const need = new Set(), hybrids = []
+  for (const e of entries) {
+    if (isLand(e)) continue
+    const { strict, hybrids: h } = parseCost(e.mana_cost)
+    if (!strict.length && !h.length) (e.colors || []).forEach((c) => need.add(c))
+    strict.forEach((c) => need.add(c))
+    hybrids.push(...h)
+  }
+  for (;;) {
+    const open = hybrids.filter((opts) => !opts.some((c) => need.has(c)))
+    if (!open.length) break
+    const tally = {}
+    open.flat().forEach((c) => (tally[c] = (tally[c] || 0) + 1))
+    need.add(Object.entries(tally).sort((a, b) => b[1] - a[1])[0][0])
+  }
+  return COLORS.filter((c) => need.has(c))
+}
+
+// La carte se lance-t-elle avec ces couleurs ? (terrains : selon les couleurs produites)
+function castableWith(e, allowed) {
+  if (isLand(e)) return (e.color_identity || []).every((c) => allowed.has(c))
+  const { strict, hybrids } = parseCost(e.mana_cost)
+  const base = !strict.length && !hybrids.length ? e.colors || [] : strict
+  return base.every((c) => allowed.has(c)) && hybrids.every((opts) => opts.some((c) => allowed.has(c)))
+}
+
+// Symboles à payer par couleur ; un hybride compte pour la couleur du deck quand c'est possible.
+function pipsOf(cost, deckColors = []) {
   const pips = {}
   for (const sym of (cost || "").match(/\{[^}]+\}/g) || []) {
-    for (const part of sym.slice(1, -1).split("/")) if (COLORS.includes(part)) pips[part] = (pips[part] || 0) + 1
+    const parts = sym.slice(1, -1).split("/")
+    const cols = parts.filter((p) => COLORS.includes(p))
+    if (!cols.length || parts.includes("P") || parts.some((p) => /^\d+$/.test(p))) continue
+    const c = cols.find((x) => deckColors.includes(x)) || cols[0]
+    pips[c] = (pips[c] || 0) + 1
   }
   return pips
 }
@@ -80,14 +128,14 @@ const hyper = (n, good, draw, k) => (binom(good, k) * binom(n - good, draw - k))
 export default class extends Controller {
   static values = {
     mode: String, collectionUrl: String, deck: Object, saveUrl: String, saveMethod: String,
-    generateUrl: String, improveUrl: String, deckId: Number,
+    generateUrl: String, improveUrl: String, analyzeUrl: String, deckId: Number, variant: Object,
   }
   static targets = [
     "q", "colors", "colorMode", "type", "subtype", "cmc", "rarity", "minAvail", "legalOnly", "sort", "deckOnly",
     "grid", "info", "more", "preview", "langBtn",
     "name", "format", "saveBtn", "status", "summary", "list", "stats", "tabCount",
     "aiColors", "aiArchetype", "aiTribes", "aiSynergy", "aiLands", "aiExtra", "aiBtn", "aiResult",
-    "diagArchetype", "diag", "improveGoal", "improveMax", "improveResult",
+    "diagArchetype", "diag", "improveGoal", "improveMax", "improveResult", "analysisResult",
   ]
 
   async connect() {
@@ -105,13 +153,13 @@ export default class extends Controller {
 
     if (this.building) {
       this.nameTarget.value = this.deckValue.name || ""
-      this.formatTarget.value = this.deckValue.format ?? "standard"
+      this.formatTarget.value = this.deckValue.format ?? ""
       this.strategy = this.deckValue.strategy || ""
     }
 
-    const res = await fetch(this.collectionUrlValue, { headers: { Accept: "application/json" } })
-    this.collection = await res.json()
-    this.byName = new Map(this.collection.map((e) => [e.name, e]))
+    await this.loadCollection()
+    this.onCollectionChanged = () => this.reloadCollection()
+    window.addEventListener("collection:changed", this.onCollectionChanged)
 
     for (const c of this.deckValue.cards || []) {
       let entry = this.byName.get(c.name)
@@ -119,11 +167,34 @@ export default class extends Controller {
       this.deck.set(c.name, { entry, qty: c.quantity })
     }
     this.renderAll()
+    if (this.building && this.deckValue.analysis) {
+      this.analysisData = { analysis: this.deckValue.analysis, analyzed_at: this.deckValue.analyzed_at }
+      this.renderAnalysis()
+    }
+    if (this.building && new URLSearchParams(location.search).get("tab") === "ai") this.showTab("ai")
+    if (this.building && this.hasVariantValue && this.variantValue.cards) this.generateVariant()
   }
 
   disconnect() {
     window.removeEventListener("beforeunload", this.beforeUnload)
+    window.removeEventListener("collection:changed", this.onCollectionChanged)
     this.cardTip?.remove()
+  }
+
+  async loadCollection() {
+    const res = await fetch(this.collectionUrlValue, { headers: { Accept: "application/json" } })
+    this.collection = await res.json()
+    this.byName = new Map(this.collection.map((e) => [e.name, e]))
+  }
+
+  // Après un ajout manuel : on recharge la collection et on rattache les cartes du deck aux nouvelles données.
+  async reloadCollection() {
+    await this.loadCollection()
+    for (const [name, slot] of this.deck) {
+      const fresh = this.byName.get(name)
+      if (fresh) slot.entry = fresh
+    }
+    this.renderAll()
   }
 
   // ---------- Filtres et grille ----------
@@ -174,6 +245,7 @@ export default class extends Controller {
 
     // « Mon deck » : les cartes du deck, y compris celles qui ne sont plus dans la collection.
     const source = deckOnly ? [...this.deck.values()].map((s) => s.entry) : this.collection
+    this.hiddenByFormat = 0
     const list = source.filter((e) => {
       if (deckOnly && !this.deck.has(e.name)) return false
       if (q && !`${e.name} ${e.name_fr || ""} ${e.type_line} ${e.type_line_fr || ""} ${e.oracle_text || ""} ${e.oracle_text_fr || ""}`.toLowerCase().includes(q)) return false
@@ -183,13 +255,14 @@ export default class extends Controller {
       if (cmc !== "" && (cmc === "6" ? e.cmc < 6 : Math.floor(e.cmc) !== +cmc)) return false
       if (rarity && e.rarity !== rarity) return false
       if (!deckOnly && e.available < minAvail) return false
-      if (!deckOnly && legalOnly && !["legal", "restricted"].includes(e.legalities?.[this.format])) return false
+      if (!deckOnly && legalOnly && !["legal", "restricted"].includes(e.legalities?.[this.format])) { this.hiddenByFormat++; return false }
       if (colors.size) {
-        const id = e.color_identity || []
+        // Couleurs de la carte : celles de son coût (le verso hybride {G/W} d'une carte blanche n'en fait pas une carte verte).
+        const id = isLand(e) ? e.color_identity || [] : e.colors?.length ? e.colors : e.color_identity || []
         const wantC = colors.has("C")
         const wanted = [...colors].filter((c) => c !== "C")
         const isColorless = id.length === 0
-        if (mode === "subset") { if (!(id.every((c) => colors.has(c)) && (!isColorless || wantC || wanted.length))) return false }
+        if (mode === "subset") { if (!(castableWith(e, colors) && (!isColorless || wantC || wanted.length))) return false }
         else if (mode === "any") { if (!(id.some((c) => colors.has(c)) || (wantC && isColorless))) return false }
         else if (mode === "all") { if (!wanted.every((c) => id.includes(c)) || (wantC && !isColorless)) return false }
         else if (mode === "exact") { if (id.length !== wanted.length || !wanted.every((c) => id.includes(c))) return false }
@@ -215,6 +288,7 @@ export default class extends Controller {
     this.infoTarget.innerHTML = totalOwned === 0
       ? `<span class="warn">Ta collection est vide (seuls les terrains de base sont affichés) : importe ton CSV ManaBox depuis l'<a href="/">accueil</a>.</span>`
       : `${list.length} carte(s) correspondent · collection : ${totalOwned} cartes uniques` +
+        (this.hiddenByFormat ? ` · <span class="warnc" title="Décoche « Légales dans le format » ou change de format pour les voir">${this.hiddenByFormat} masquée(s) car non légales en ${esc(this.formatTarget.selectedOptions[0].text)}</span>` : "") +
         (this.building ? " · clic : ajouter · clic droit : retirer" : "")
     this.gridTarget.innerHTML = shown.map((e) => this.tileHtml(e)).join("") ||
       `<p class="muted">Aucune carte ne correspond. ${totalOwned ? "" : "Importe d'abord ton CSV depuis l'accueil."}</p>`
@@ -321,6 +395,12 @@ export default class extends Controller {
     this.updateLangBtn()
     this.renderAll()
     this.renderPreview()
+    // Les textes de Claude suivent la langue choisie (noms de cartes en VF ou VO).
+    if (this.building) {
+      if (this.analysisData) this.renderAnalysis()
+      if (this.improveData) this.renderImprove()
+      if (this.generatedData) this.renderGeneratedText(this.generatedData)
+    }
   }
 
   updateLangBtn() {
@@ -400,6 +480,7 @@ export default class extends Controller {
       total: 0, byType: {}, curve: [0, 0, 0, 0, 0, 0, 0, 0], creaturesCurve: [0, 0, 0, 0, 0, 0, 0, 0],
       colorCards: {}, pips: {}, sources: {}, lands: 0, spells: 0, cmcSum: 0, rarity: {}, requirements: {},
     }
+    s.deckColors = neededColors([...this.deck.values()].map((x) => x.entry))
     for (const { entry: e, qty } of this.deck.values()) {
       s.total += qty
       s.byType[e.primary_type] = (s.byType[e.primary_type] || 0) + qty
@@ -414,8 +495,9 @@ export default class extends Controller {
       const slot = Math.min(7, Math.floor(e.cmc))
       s.curve[slot] += qty
       if (e.primary_type === "Creature") s.creaturesCurve[slot] += qty
-      for (const c of e.colors?.length ? e.colors : ["C"]) s.colorCards[c] = (s.colorCards[c] || 0) + qty
-      const pips = pipsOf(e.mana_cost)
+      const pips = pipsOf(e.mana_cost, s.deckColors)
+      const paid = Object.keys(pips).length ? Object.keys(pips) : (e.colors || []).filter((c) => s.deckColors.includes(c))
+      for (const c of paid.length ? paid : ["C"]) s.colorCards[c] = (s.colorCards[c] || 0) + qty
       for (const [c, n] of Object.entries(pips)) {
         s.pips[c] = (s.pips[c] || 0) + n * qty
         const need = karstenSources(n, Math.round(e.cmc))
@@ -733,6 +815,7 @@ export default class extends Controller {
   }
 
   swapLabel(name, fr) {
+    fr ||= (this.byName?.get(name) || this.deck.get(name)?.entry)?.name_fr
     return esc(this.lang === "fr" && fr ? fr : name)
   }
 
@@ -744,7 +827,7 @@ export default class extends Controller {
           ${sw.remove ? `<span class="swap-out" data-card="${esc(sw.remove)}">−${sw.remove_quantity} ${this.swapLabel(sw.remove, sw.remove_fr)}</span>` : ""}
           ${sw.add ? `<span class="swap-in" data-card="${esc(sw.add)}">+${sw.add_quantity} ${this.swapLabel(sw.add, sw.add_fr)}</span>` : ""}
         </div>
-        <p class="small">${esc(sw.reason || "")}</p>
+        <p class="small">${this.cardText(sw.reason)}</p>
         ${sw.state === "pending"
           ? `<div class="row"><button class="btn btn-sm btn-primary" data-action="deck-builder#applySwap" data-index="${i}">Appliquer</button>
              <button class="btn btn-sm btn-ghost" data-action="deck-builder#skipSwap" data-index="${i}">Ignorer</button></div>`
@@ -752,11 +835,11 @@ export default class extends Controller {
               sw.state === "applied" ? "✓ appliqué" : sw.state === "failed" ? `✗ ${esc(sw.error)}` : "ignoré"}</span>`}
       </div>`).join("")
     const pending = this.swaps.some((sw) => sw.state === "pending")
-    const warnings = (data.warnings || []).map((w) => `<li>${esc(w)}</li>`).join("")
+    const warnings = (data.warnings || []).map((w) => `<li>${this.cardText(w)}</li>`).join("")
     const via = data.backend === "api" ? "API Anthropic" : "Claude Code"
     this.improveResultTarget.innerHTML = `
       <div class="ai-result">
-        <h4>Bilan</h4><p class="prewrap small">${esc(data.assessment || "")}</p>
+        <h4>Bilan</h4><p class="prewrap small">${this.cardText(data.assessment)}</p>
         <h4>Échanges proposés (${this.swaps.length})</h4>
         ${rows || '<p class="small">Aucun échange : Claude estime que le deck est déjà bien construit avec tes cartes.</p>'}
         ${pending && this.swaps.length > 1 ? `<button class="btn" data-action="deck-builder#applyAllSwaps">Tout appliquer</button>` : ""}
@@ -764,7 +847,63 @@ export default class extends Controller {
         <p class="small muted">Via ${via}. Survole un nom de carte pour la voir. Pense à enregistrer le deck après avoir appliqué les échanges.</p>
       </div>`
     this.hideCardTip()
-    this.improveResultTarget.querySelectorAll("[data-card]").forEach((el) => {
+    this.bindCardTips(this.improveResultTarget)
+  }
+
+  // Équilibre de la synergie : activateurs (produisent l'effet) / récompenses (l'exploitent).
+  synergyHtml(sy) {
+    if (!sy) return ""
+    const en = +sy.enablers || 0, pay = +sy.payoffs || 0
+    let odds = sy.payoff_odds
+    if (odds == null && pay > 0) odds = Math.round((1 - hyper(DECK_SIZE, pay, 10, 0)) * 100)
+    const cls = !en ? "" : pay >= 8 ? "ok" : pay >= 6 ? "warn" : "bad"
+    const counts = en || pay ? `<p class="small"><b>${en}</b> activateur(s) · <b class="${cls}">${pay}</b> récompense(s)
+      ${pay ? ` · <span class="${cls}">${odds} %</span> de chances d'avoir une récompense au tour 4` : ""}</p>` : ""
+    return `<div class="analysis-block">
+      <div class="a-title small">Synergie${sy.engine ? ` : ${this.cardText(sy.engine)}` : ""}</div>
+      ${counts}
+      ${sy.comment ? `<p class="small">${this.cardText(sy.comment)}</p>` : ""}
+      ${sy.backup_plan ? `<p class="small"><b>Plan B :</b> ${this.cardText(sy.backup_plan)}</p>` : ""}
+    </div>`
+  }
+
+  // Texte de Claude : les noms anglais des cartes deviennent des noms français (en VF), survolables.
+  cardText(text) {
+    let html = esc(text || "")
+    const rx = this.cardNameRegex()
+    if (!rx) return html
+    return html.replace(rx, (m) => {
+      const entry = this.nameIndex.get(m.toLowerCase())
+      if (!entry) return m
+      const label = this.lang === "fr" && entry.name_fr ? esc(entry.name_fr) : m
+      return `<span class="card-ref" data-card="${esc(entry.name)}">${label}</span>`
+    })
+  }
+
+  // Une seule expression pour tous les noms connus (collection + deck), les plus longs d'abord.
+  cardNameRegex() {
+    const size = (this.collection?.length || 0) + this.deck.size
+    if (this.nameRx && this.nameRxSize === size) return this.nameRx
+    this.nameIndex = new Map()
+    const add = (key, entry) => { if (key && key.length >= 3 && !this.nameIndex.has(key.toLowerCase())) this.nameIndex.set(key.toLowerCase(), entry) }
+    const entries = [...(this.collection || []), ...[...this.deck.values()].map((s) => s.entry)]
+    for (const e of entries) { add(esc(e.name), e); add(esc(e.name.split(" // ")[0]), e) }
+    // Noms courts des cartes légendaires (« Vraan » pour « Vraan, Executioner Thane ») : seulement s'ils sont sans ambiguïté.
+    const short = new Map()
+    for (const e of entries) {
+      const k = e.name.split(" // ")[0].split(",")[0]
+      if (k !== e.name.split(" // ")[0] && k.length >= 4) short.set(k, short.has(k) && short.get(k) !== e ? null : e)
+    }
+    for (const [k, e] of short) if (e) add(esc(k), e)
+    const keys = [...this.nameIndex.keys()].sort((a, b) => b.length - a.length)
+      .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    this.nameRx = keys.length ? new RegExp(`(?<![\\p{L}\\d])(?:${keys.join("|")})(?![\\p{L}\\d])`, "giu") : null
+    this.nameRxSize = size
+    return this.nameRx
+  }
+
+  bindCardTips(root) {
+    root.querySelectorAll("[data-card]").forEach((el) => {
       el.addEventListener("mouseenter", () => this.showCardTip(el))
       el.addEventListener("mouseleave", () => this.hideCardTip())
     })
@@ -834,6 +973,113 @@ export default class extends Controller {
     this.changed()
   }
 
+  // ---------- Analyse par Claude ----------
+
+  showTab(name) {
+    this.element.querySelector(`.tab[data-tab="${name}"]`)?.click()
+  }
+
+  // Évite de quitter la page avec des changements non enregistrés sans prévenir.
+  variantLink(e) {
+    if (this.dirty && !confirm("Le deck a des modifications non enregistrées. Ma version se base sur le deck enregistré. Continuer ?")) e.preventDefault()
+    else this.dirty = false
+  }
+
+  async analyze() {
+    if (this.total === 0) { this.analysisResultTarget.innerHTML = '<p class="bad">Le deck est vide.</p>'; return }
+    const d = this.computeDiagnostics(this.computeStats())
+    const body = {
+      cards: [...this.deck.values()].map((s) => ({ name: s.entry.name, quantity: s.qty })),
+      format: this.formatTarget.value, archetype: this.diagArchetypeTarget.value || null,
+      diagnostics: this.diagnosticLines(), deck_id: this.deckIdValue || null,
+    }
+    this.aiBtnTargets.forEach((b) => (b.disabled = true))
+    const started = Date.now()
+    const tick = () => {
+      this.analysisResultTarget.innerHTML = `<div class="loading"><span class="spinner"></span> Claude étudie ton deck… ${Math.round((Date.now() - started) / 1000)}s
+        <div class="small muted">Compte 1 à 2 minutes.</div></div>`
+    }
+    tick()
+    const timer = setInterval(tick, 1000)
+    try {
+      const res = await fetch(this.analyzeUrlValue, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-Token": this.csrf },
+        body: JSON.stringify(body),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Erreur d'analyse")
+      this.analysisData = data
+      this.renderAnalysis()
+    } catch (err) {
+      this.analysisResultTarget.innerHTML = `<p class="bad">${esc(err.message)}</p>`
+    } finally {
+      clearInterval(timer)
+      this.aiBtnTargets.forEach((b) => (b.disabled = false))
+    }
+  }
+
+  renderAnalysis() {
+    const a = this.analysisData?.analysis
+    if (!a) return
+    const list = (items, cls = "") => (items || []).length
+      ? `<ul class="small">${items.map((t) => `<li class="${cls}">${this.cardText(t)}</li>`).join("")}</ul>` : '<p class="small muted">—</p>'
+    const chips = (cards) => `<div class="analysis-cards">${(cards || []).map((c) =>
+      `<span data-card="${esc(c.name)}">${this.swapLabel(c.name, c.name_fr)}</span>`).join("")}</div>`
+    const blocks = (items) => (items || []).length
+      ? items.map((s) => `<div class="analysis-block"><div class="a-title small">${esc(s.title)}</div>${chips(s.cards)}<p class="small">${this.cardText(s.explanation)}</p></div>`).join("")
+      : '<p class="small muted">Aucun repéré.</p>'
+    const score = a.score || 0
+    const when = this.analysisData.analyzed_at
+      ? `Analyse du ${new Date(this.analysisData.analyzed_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}`
+      : "Analyse non enregistrée (enregistre le deck pour la conserver)"
+    this.analysisResultTarget.innerHTML = `
+      <div class="ai-result analysis">
+        <div class="analysis-head">
+          <div class="analysis-score ${score >= 7 ? "good" : score >= 5 ? "mid" : "low"}" title="Note de construction">${score}<span class="small">/10</span></div>
+          <div><div class="analysis-arch">${esc(a.archetype || "")}</div><p class="small">${this.cardText(a.verdict)}</p></div>
+        </div>
+        <div><h4>Plan de jeu</h4><p class="small prewrap">${this.cardText(a.game_plan)}</p></div>
+        ${a.synergy_balance ? this.synergyHtml({ ...a.synergy_balance, backup_plan: null, comment: a.synergy_balance.comment }) : ""}
+        <div><h4>Comment le jouer</h4>${list(a.how_to_play)}</div>
+        <div><h4>Synergies</h4>${blocks(a.synergies)}</div>
+        <div><h4>Combos</h4>${blocks(a.combos)}</div>
+        <div><h4>Forces</h4>${list(a.strengths)}</div>
+        <div><h4>Faiblesses</h4>${list(a.weaknesses)}</div>
+        ${(a.warnings || []).length ? `<div><h4>Alertes</h4>${list(a.warnings, "li-warn")}</div>` : ""}
+        <div><h4>Mulligan</h4><p class="small prewrap">${this.cardText(a.mulligan)}</p></div>
+        <div><h4>Match-ups</h4><p class="small prewrap">${this.cardText(a.matchups)}</p></div>
+        <div><h4>Pistes d'amélioration</h4>${list(a.improvements)}</div>
+        ${(a.improvements || []).length ? `<button class="btn" data-action="deck-builder#improveFromAnalysis">Proposer des échanges selon cette analyse</button>` : ""}
+        <p class="small muted">${when}. Survole une carte pour la voir.</p>
+      </div>`
+    this.hideCardTip()
+    this.bindCardTips(this.analysisResultTarget)
+  }
+
+  improveFromAnalysis() {
+    const pistes = (this.analysisData?.analysis?.improvements || []).slice(0, 4).join(" ; ")
+    this.improveGoalTarget.value = `Suivre ces pistes : ${pistes}`.slice(0, 600)
+    this.improveResultTarget.scrollIntoView({ behavior: "smooth", block: "center" })
+    this.improve()
+  }
+
+  // « Ma version » : Claude reconstruit le deck d'origine à sa façon (mêmes couleurs, même synergie).
+  async generateVariant() {
+    const v = this.variantValue
+    this.showTab("ai")
+    this.aiColors = new Set(v.colors || [])
+    this.aiColorsTarget.querySelectorAll("[data-color]").forEach((b) => b.classList.toggle("on", this.aiColors.has(b.dataset.color)))
+    this.formatTarget.value = v.format ?? ""
+    const body = {
+      colors: v.colors || [], format: v.format || "", deck_id: v.id, inspiration: v.cards,
+      synergy: this.aiSynergyTarget.value, extra: this.aiExtraTarget.value,
+    }
+    await this.runGenerate(body, "full", `Claude construit sa version de « ${esc(v.name)} »…`)
+    if (!this.nameTarget.value.trim() || this.nameTarget.value === "Nouveau deck") this.nameTarget.value = `${v.name} (version Claude)`
+    this.aiResultTarget.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
+
   // ---------- Claude ----------
 
   toggleAiColor(e) {
@@ -852,14 +1098,17 @@ export default class extends Controller {
     const body = {
       colors: [...this.aiColors], archetype: this.aiArchetypeTarget.value, tribes: this.aiTribesTarget.value,
       synergy: this.aiSynergyTarget.value, land_count: this.aiLandsTarget.value, extra: this.aiExtraTarget.value,
-      format: this.formatTarget.value, deck_id: this.hasDeckIdValue && this.deckIdValue ? this.deckIdValue : null, locked,
+      format: this.formatTarget.value, deck_id: this.deckIdValue || (this.hasVariantValue ? this.variantValue.id : null), locked,
     }
+    await this.runGenerate(body, mode, "Claude construit ton deck…")
+  }
 
+  async runGenerate(body, mode, label) {
     this.aiBtnTargets.forEach((b) => (b.disabled = true))
     const started = Date.now()
     const tick = () => {
       const sec = Math.round((Date.now() - started) / 1000)
-      this.aiResultTarget.innerHTML = `<div class="loading"><span class="spinner"></span> Claude construit ton deck… ${sec}s
+      this.aiResultTarget.innerHTML = `<div class="loading"><span class="spinner"></span> ${label} ${sec}s
         <div class="small muted">Analyse de ta collection disponible : compte 1 à 3 minutes.</div></div>`
     }
     tick()
@@ -882,6 +1131,7 @@ export default class extends Controller {
   }
 
   applyGenerated(data, mode) {
+    this.generatedData = data
     this.deck.clear()
     for (const c of data.cards) {
       const entry = this.byName.get(c.name)
@@ -892,18 +1142,23 @@ export default class extends Controller {
     }
     this.strategy = data.strategy || ""
     this.changed()
+    this.renderGeneratedText(data)
+  }
 
-    const warnings = (data.warnings || []).map((w) => `<li>${esc(w)}</li>`).join("")
+  renderGeneratedText(data) {
+    const warnings = (data.warnings || []).map((w) => `<li>${this.cardText(w)}</li>`).join("")
     const via = data.backend === "api" ? "API Anthropic" : "Claude Code"
     const tokens = data.usage ? `<p class="small muted">Via ${via} · tokens : ${data.usage.input_tokens} en entrée, ${data.usage.output_tokens} en sortie.</p>` : ""
     this.aiResultTarget.innerHTML = `
       <div class="ai-result">
         <h4>${esc(data.deck_name || "Deck généré")}</h4>
-        <p class="prewrap">${esc(data.strategy || "")}</p>
-        ${data.notes ? `<h4>Conseils</h4><p class="prewrap small">${esc(data.notes)}</p>` : ""}
+        <p class="prewrap">${this.cardText(data.strategy)}</p>
+        ${this.synergyHtml(data.synergy)}
+        ${data.notes ? `<h4>Conseils</h4><p class="prewrap small">${this.cardText(data.notes)}</p>` : ""}
         ${warnings ? `<h4>Ajustements</h4><ul class="small">${warnings}</ul>` : ""}
         <p class="small"><b>Le deck a été chargé dans l'onglet Deck.</b> Vérifie-le, ajuste-le, puis clique sur « Enregistrer ».</p>
         ${tokens}
       </div>`
+    this.bindCardTips(this.aiResultTarget)
   }
 }

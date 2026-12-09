@@ -20,6 +20,27 @@
         <%= link_to "Mes decks", decks_path, class: ("active" if controller_name == "decks" && action_name == "index") %>
         <%= link_to "+ Nouveau deck", new_deck_path, class: "btn btn-primary btn-sm" %>
       </nav>
+      <details class="profile-menu">
+        <summary title="Changer de profil">
+          <span class="profile-label">Connecté en tant que</span>
+          <span class="profile-avatar"><%= current_profile.name.first.upcase %></span>
+          <strong><%= current_profile.name %></strong> <span class="profile-caret">▾</span>
+        </summary>
+        <div class="profile-pop">
+          <div class="profile-pop-title">Changer de profil</div>
+          <% Profile.order(:name).each do |p| %>
+            <% if p == current_profile %>
+              <div class="profile-item current"><span class="profile-avatar"><%= p.name.first.upcase %></span><%= p.name %> <span class="muted">✓</span></div>
+            <% else %>
+              <%= button_to switch_profile_path(p), class: "profile-item" do %><span class="profile-avatar"><%= p.name.first.upcase %></span><%= p.name %><% end %>
+            <% end %>
+          <% end %>
+          <%= form_with url: profiles_path, scope: :profile, class: "profile-new" do |f| %>
+            <%= f.text_field :name, placeholder: "Nouveau profil…", required: true, maxlength: 30 %>
+            <%= f.submit "Créer", class: "btn btn-sm" %>
+          <% end %>
+        </div>
+      </details>
     </header>
 
     <% if notice || alert %>

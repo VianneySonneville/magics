@@ -3,12 +3,14 @@
 
 <div class="builder" data-controller="deck-builder"
      data-deck-builder-mode-value="build"
-     data-deck-builder-collection-url-value="<%= collection_path(format: :json, exclude_deck: @deck.id) %>"
+     data-deck-builder-collection-url-value="<%= collection_path(format: :json, exclude_deck: @deck.id || @variant_of&.id) %>"
      data-deck-builder-deck-value="<%= @deck.persisted? ? @deck.as_builder_json.to_json : { name: @deck.name, format: @deck.format, cards: [] }.to_json %>"
      data-deck-builder-save-url-value="<%= @deck.persisted? ? deck_path(@deck) : decks_path %>"
      data-deck-builder-save-method-value="<%= @deck.persisted? ? 'PATCH' : 'POST' %>"
      data-deck-builder-generate-url-value="<%= generate_decks_path %>"
      data-deck-builder-improve-url-value="<%= improve_decks_path %>"
+     data-deck-builder-analyze-url-value="<%= analyze_decks_path %>"
+     <% if @variant_of %>data-deck-builder-variant-value="<%= { id: @variant_of.id, name: @variant_of.name, format: @variant_of.format, colors: @variant_of.colors, strategy: @variant_of.strategy, cards: @variant_of.deck_cards.includes(:card).map { |dc| { name: dc.card.name, quantity: dc.quantity } } }.to_json %>"<% end %>
      data-deck-builder-deck-id-value="<%= @deck.id %>">
 
   <%= render "decks/browser" %>
@@ -26,6 +28,11 @@
       </div>
       <p class="save-status small" data-deck-builder-target="status"></p>
     </div>
+
+    <% if @variant_of %>
+      <div class="variant-banner">✦ Ma version de <b><%= @variant_of.name %></b> : les cartes de ce deck restent utilisables ici.
+        Si tu enregistres les deux, les cartes communes compteront dans les deux decks.</div>
+    <% end %>
 
     <div class="tabs">
       <button class="tab active" data-action="deck-builder#tab" data-tab="deck">Deck <span data-deck-builder-target="tabCount"></span></button>
@@ -55,7 +62,22 @@
     </div>
 
     <div class="tab-body" data-tab-panel="ai" hidden>
+      <div class="ai-form stack analyze-box">
+        <h4>Analyser mon deck</h4>
+        <p class="muted small">Avis de Claude sur le deck actuel : plan de jeu, synergies, combos, points faibles,
+          mulligan et pistes d'amélioration. L'analyse est enregistrée avec le deck.</p>
+        <div class="row">
+          <button class="btn btn-primary" data-action="deck-builder#analyze" data-deck-builder-target="aiBtn">Analyser mon deck</button>
+          <% if @deck.persisted? %>
+            <a class="btn" href="<%= new_deck_path(variant_of: @deck.id) %>" data-action="deck-builder#variantLink"
+               title="Claude construit sa propre version de ce deck (mêmes couleurs, même synergie) dans un nouveau deck">✦ Générer ma version</a>
+          <% end %>
+        </div>
+      </div>
+      <div data-deck-builder-target="analysisResult"></div>
+
       <div class="ai-form stack">
+        <h4>Générer / compléter</h4>
         <p class="muted small">Claude construit à partir de tes cartes <b>disponibles</b> (celles qui ne sont pas déjà dans un autre deck enregistré).</p>
         <label>Couleurs</label>
         <div class="color-toggles" data-deck-builder-target="aiColors">

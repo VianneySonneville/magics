@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_110049) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_08_220100) do
   create_table "cards", force: :cascade do |t|
     t.string "scryfall_id"
     t.string "oracle_id"
@@ -66,7 +66,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_110049) do
     t.string "foil"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["scryfall_id"], name: "index_collection_items_on_scryfall_id", unique: true
+    t.string "source", default: "csv", null: false
+    t.integer "profile_id", null: false
+    t.index ["profile_id", "scryfall_id"], name: "index_collection_items_on_profile_id_and_scryfall_id", unique: true
+    t.index ["profile_id"], name: "index_collection_items_on_profile_id"
+    t.index ["scryfall_id"], name: "index_collection_items_on_scryfall_id"
   end
 
   create_table "deck_cards", force: :cascade do |t|
@@ -87,8 +91,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_110049) do
     t.text "strategy"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "profile_id", null: false
+    t.json "analysis"
+    t.datetime "analyzed_at"
+    t.index ["profile_id"], name: "index_decks_on_profile_id"
   end
 
+  create_table "profiles", force: :cascade do |t|
+    t.string "name", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["name"], name: "index_profiles_on_name", unique: true
+  end
+
+  add_foreign_key "collection_items", "profiles"
   add_foreign_key "deck_cards", "cards"
   add_foreign_key "deck_cards", "decks"
+  add_foreign_key "decks", "profiles"
 end

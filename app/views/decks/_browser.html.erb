@@ -2,6 +2,17 @@
   <p class="muted small pv-empty">Survole une carte pour l'afficher ici en grand, avec ses caractéristiques et la définition de ses capacités.</p>
 </aside>
 <section class="browser">
+  <details class="card-adder" data-controller="card-adder"
+           data-card-adder-search-url-value="<%= card_search_path(format: :json) %>"
+           data-card-adder-items-url-value="<%= collection_items_path %>">
+    <summary>＋ Ajouter une carte à la main</summary>
+    <p class="muted small">Pour une carte absente de ton export ManaBox. Tape son nom en français ou en anglais.
+      Les cartes ajoutées ici sont conservées quand tu réimportes un CSV en mode « Remplacer ».</p>
+    <input type="search" placeholder="Nom de la carte…" data-card-adder-target="q" data-action="input->card-adder#search" class="grow">
+    <p class="small" data-card-adder-target="status"></p>
+    <div class="add-results" data-card-adder-target="results"></div>
+    <div data-card-adder-target="manual"></div>
+  </details>
   <div class="filters">
     <label class="inline deck-only build-only" title="N'afficher que les cartes du deck en cours">
       <input type="checkbox" data-deck-builder-target="deckOnly" data-action="deck-builder#filter"> Mon deck
@@ -35,7 +46,7 @@
     <label class="inline" title="Nombre minimum d'exemplaires disponibles">Dispo ≥
       <input type="number" min="0" max="4" value="1" class="w-xs" data-deck-builder-target="minAvail" data-action="input->deck-builder#filter">
     </label>
-    <label class="inline"><input type="checkbox" checked data-deck-builder-target="legalOnly" data-action="deck-builder#filter"> Légales dans le format</label>
+    <label class="inline"><input type="checkbox" data-deck-builder-target="legalOnly" data-action="deck-builder#filter"> Légales dans le format</label>
     <select data-deck-builder-target="sort" data-action="deck-builder#filter">
       <option value="cmc">Tri : coût</option>
       <option value="name">Tri : nom</option>

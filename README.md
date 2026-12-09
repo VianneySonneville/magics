@@ -32,7 +32,16 @@ bin/rails server
 
 Puis ouvrir http://localhost:3000.
 
+## Profils
+
+Plusieurs personnes peuvent partager l'application, sans mot de passe. Le menu en haut à droite affiche
+« Connecté en tant que … » : il sert à changer de profil ou à en créer un. Chaque profil a sa propre
+collection (CSV et cartes ajoutées à la main) et ses propres decks. Les données Scryfall des cartes sont partagées.
+Le profil actif est mémorisé dans un cookie du navigateur.
+
 ## Importer sa collection
+
+Le CSV est importé dans le profil actif.
 
 1. Dans ManaBox : exporter la collection en CSV. Le fichier doit avoir la colonne `Scryfall ID`.
 2. Sur la page d'accueil, choisir le fichier puis cliquer sur « Importer ». Les données Scryfall sont récupérées en arrière-plan, et une barre de progression s'affiche.
@@ -42,6 +51,7 @@ Ou en ligne de commande :
 ```bash
 bin/rails "magics:import[/chemin/vers/export.csv]"         # remplace la collection
 bin/rails "magics:import[/chemin/vers/export.csv,merge]"   # ajoute à la collection
+bin/rails "magics:import[/chemin/vers/export.csv,replace,panda]"  # dans un profil précis (défaut : le premier)
 FORCE=1 bin/rails magics:sync                              # re-télécharge toutes les données Scryfall
 ```
 
@@ -61,6 +71,16 @@ Les terrains de base sont ajoutés automatiquement et considérés comme illimit
   - « Générer un deck complet » remplace le contenu du deck.
   - « Compléter mon deck » garde les cartes déjà posées et complète jusqu'à 60.
 
+  « Analyser mon deck » donne l'avis de Claude sur le deck :
+  - une note sur 10, l'archétype et le plan de jeu ;
+  - comment le jouer, ses synergies et ses combos (survoler une carte pour la voir) ;
+  - ses forces et faiblesses, des alertes, le mulligan, les match-ups et des pistes d'amélioration.
+
+  L'analyse est enregistrée avec le deck. Un bouton transforme ensuite ces pistes en échanges de cartes.
+
+  « Générer ma version », visible sur un deck enregistré, ouvre un nouveau deck. Claude y reconstruit le deck à sa
+  façon : mêmes couleurs, même synergie, et les cartes du deck d'origine restent utilisables.
+
   « Améliorer mon deck » envoie le deck et son diagnostic à Claude, qui propose des échanges (−2 X / +2 Y) avec
   les cartes disponibles ; chaque échange s'applique d'un clic.
 - L'onglet **Stats** commence par un **diagnostic** selon l'archétype (déduit ou choisi) : coût moyen, terrains,
@@ -79,6 +99,8 @@ Les terrains de base sont ajoutés automatiquement et considérés comme illimit
 | `app/services/claude_runner.rb` | Appel à Claude : API Anthropic ou Claude Code (`claude -p`), sortie JSON structurée |
 | `app/services/deck_generator.rb` | Génération / complétion de deck et correction du résultat |
 | `app/services/deck_improver.rb` | Propositions d'échanges de cartes, vérifiées |
+| `app/services/deck_analyzer.rb` | Analyse détaillée d'un deck (synergies, combos, conseils) |
+| `app/controllers/profiles_controller.rb` | Création de profil et bascule (cookie `profile_id`) |
 | `app/javascript/controllers/deck_builder_controller.js` | Constructeur : filtres, deck et statistiques dans le navigateur |
 
 Les règles de construction données à Claude (terrains par archétype, sources de couleur) s'inspirent des skills

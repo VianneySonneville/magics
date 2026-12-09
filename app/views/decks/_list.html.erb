@@ -12,7 +12,7 @@
         <div class="deck-info">
           <h3><%= link_to deck.name, edit_deck_path(deck) %></h3>
           <div class="deck-meta">
-            <span><%= color_pips(deck.deck_cards.flat_map { |dc| dc.card.color_identity }.uniq.sort_by { |c| "WUBRG".index(c) }) %></span>
+            <span><%= color_pips(deck.colors) %></span>
             <span class="muted small"><%= Card::ARENA_FORMATS[deck.format] || "Libre" %> · modifié le <%= l(deck.updated_at, format: "%d/%m/%Y") %></span>
           </div>
           <div class="row small">

@@ -1,12 +1,14 @@
 class Deck < ApplicationRecord
+  belongs_to :profile
   has_many :deck_cards, dependent: :delete_all
   has_many :cards, through: :deck_cards
   validates :name, presence: true
 
   def total_cards = deck_cards.sum(:quantity)
 
+  # Couleurs nécessaires pour lancer les cartes du deck (voir ManaColors).
   def colors
-    cards.flat_map(&:color_identity).uniq.sort_by { |c| "WUBRG".index(c) || 9 }
+    ManaColors.for_cards(deck_cards.map { |dc| [dc.card.mana_cost, dc.card.colors, dc.card.primary_type == "Land"] })
   end
 
   # Remplace le contenu du deck. entries: [{ scryfall_id:, quantity: }]
@@ -29,6 +31,7 @@ class Deck < ApplicationRecord
   def as_builder_json
     {
       id: id, name: name, description: description, format: format, strategy: strategy,
+      analysis: analysis, analyzed_at: analyzed_at,
       cards: deck_cards.includes(:card).map do |dc|
         c = dc.card
         { name: c.name, scryfall_id: c.scryfall_id, quantity: dc.quantity,

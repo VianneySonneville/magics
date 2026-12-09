@@ -1,7 +1,7 @@
 # La collection regroupée par nom de carte (plusieurs impressions d'une même carte comptent ensemble),
 # avec le nombre d'exemplaires déjà utilisés dans les decks enregistrés et le nombre encore disponibles.
 #
-#   CollectionIndex.new(exclude_deck_id: 3).entries
+#   CollectionIndex.new(profile: profil, exclude_deck_id: 3).entries
 #
 # exclude_deck_id : deck dont l'utilisation est ignorée (celui qu'on est en train de modifier).
 class CollectionIndex
@@ -16,7 +16,8 @@ class CollectionIndex
     keyword_init: true
   )
 
-  def initialize(exclude_deck_id: nil)
+  def initialize(profile:, exclude_deck_id: nil)
+    @profile = profile
     @exclude_deck_id = exclude_deck_id.presence&.to_i
   end
 
@@ -39,7 +40,7 @@ class CollectionIndex
   private
 
   def build
-    owned_by_sid = CollectionItem.pluck(:scryfall_id, :quantity).to_h
+    owned_by_sid = @profile.collection_items.pluck(:scryfall_id, :quantity).to_h
     cards = Card.where(scryfall_id: owned_by_sid.keys).or(Card.basics).to_a
 
     used = usage_by_name
@@ -73,7 +74,7 @@ class CollectionIndex
   end
 
   def usage_by_name
-    rel = DeckCard.joins(:card, :deck)
+    rel = DeckCard.joins(:card, :deck).where(decks: { profile_id: @profile.id })
     rel = rel.where.not(deck_id: @exclude_deck_id) if @exclude_deck_id
     rows = rel.group("cards.name", "decks.id", "decks.name").sum(:quantity)
     rows.each_with_object({}) do |((card_name, deck_id, deck_name), qty), acc|

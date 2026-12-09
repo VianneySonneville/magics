@@ -17,21 +17,30 @@ class DeckGenerator
   OUTPUT_SCHEMA = {
     type: "object",
     additionalProperties: false,
-    required: %w[deck_name strategy cards notes],
+    required: %w[deck_name strategy synergy cards notes],
     properties: {
       deck_name: { type: "string", description: "Nom court et évocateur du deck" },
       strategy: { type: "string", description: "Plan de jeu en 3 à 6 phrases, en français" },
+      synergy: {
+        type: "object", additionalProperties: false, required: %w[engine backup_plan],
+        properties: {
+          engine: { type: "string", description: "La synergie : ce qui la produit, ce qui l'exploite, comment elle gagne" },
+          backup_plan: { type: "string", description: "Comment le deck joue quand la synergie n'est pas en place" }
+        }
+      },
       cards: {
         type: "array",
         description: "Liste COMPLÈTE du deck (cartes imposées et terrains de base compris)",
         items: {
           type: "object",
           additionalProperties: false,
-          required: %w[name quantity role],
+          required: %w[name quantity role category],
           properties: {
             name: { type: "string", description: "Nom anglais exact, tel qu'il apparaît dans la réserve" },
             quantity: { type: "integer" },
-            role: { type: "string", description: "Rôle de la carte dans le deck, en quelques mots" }
+            role: { type: "string", description: "Rôle de la carte dans le deck, en quelques mots" },
+            category: { type: "string", enum: DeckAi::CATEGORIES.keys,
+                        description: "enabler = produit l'effet de la synergie ; payoff = l'exploite ; both = les deux" }
           }
         }
       },
@@ -64,14 +73,17 @@ class DeckGenerator
       1C → 13 ; 2C → 12 ; 3C → 10 ; CC au tour 2 → 21 ; 1CC → 18 ; 2CC → 16 ; CCC → 23.
       Un terrain bicolore compte comme source pour ses deux couleurs. Privilégier les terrains bicolores
       disponibles dans les couleurs du deck, puis répartir les terrains de base selon les symboles de mana.
+    #{DeckAi::SYNERGY_PRINCIPLES.gsub(/^/, '    ').strip}
+
     - Nombre d'exemplaires : 4 pour le cœur du deck, 3 pour une carte forte mais lourde, 2 pour une carte
       situationnelle, 1 pour un plan B. La jouabilité passe avant le thème.
     - Vérifie le total (60) avant de répondre.
     - Rédige stratégie, rôles et notes en français.
+    - Dans tous les textes, cite les cartes par leur nom anglais exact (l'application affiche automatiquement le nom français).
   PROMPT
 
   def initialize(colors: [], tribes: nil, synergy: nil, archetype: nil, format: nil, land_count: nil,
-                 extra: nil, locked: [], exclude_deck_id: nil)
+                 extra: nil, locked: [], exclude_deck_id: nil, profile:, inspiration: [])
     @colors = Array(colors).map(&:to_s).map(&:upcase) & %w[W U B R G]
     @tribes = tribes.to_s.strip
     @synergy = synergy.to_s.strip
@@ -81,7 +93,9 @@ class DeckGenerator
     @extra = extra.to_s.strip
     @locked = Array(locked).map { |c| { name: c[:name] || c["name"], quantity: (c[:quantity] || c["quantity"]).to_i } }
                            .select { |c| c[:name].present? && c[:quantity].positive? }
-    @index = CollectionIndex.new(exclude_deck_id: exclude_deck_id)
+    @inspiration = Array(inspiration).map { |c| { name: (c[:name] || c["name"]).to_s, quantity: (c[:quantity] || c["quantity"]).to_i } }
+                                     .select { |c| c[:name].present? && c[:quantity].positive? }
+    @index = CollectionIndex.new(profile: profile, exclude_deck_id: exclude_deck_id)
   end
 
   def call
@@ -98,12 +112,12 @@ class DeckGenerator
   def build_pool
     locked_qty = @locked.to_h { |c| [c[:name], c[:quantity]] }
     allowed = @colors.dup
-    @locked.each { |c| allowed |= Array(@index.by_name[c[:name]]&.color_identity) }
+    allowed |= colors_needed(@locked.filter_map { |c| @index.by_name[c[:name]] })
 
     @index.entries.select do |e|
       next false unless e.available.positive?
       next false if @format && !%w[legal restricted].include?(e.legalities.to_h[@format])
-      next false if allowed.any? && !(Array(e.color_identity) - allowed).empty?
+      next false unless fits_colors?(e, allowed)
       true
     end.map do |e|
       [e, e.available - locked_qty[e.name].to_i]
@@ -119,7 +133,7 @@ class DeckGenerator
     criteria << "Archétype : #{@archetype}" if @archetype.present?
     criteria << "Nombre de terrains souhaité : #{@land_count}" if @land_count
     criteria << "Consignes supplémentaires : #{@extra}" if @extra.present?
-    criteria << "Aucun critère particulier : propose le meilleur deck possible." if criteria.empty?
+    criteria << "Aucun critère particulier : propose le meilleur deck possible." if criteria.empty? && @inspiration.empty?
 
     locked_total = @locked.sum { |c| c[:quantity] }
     locked_block =
@@ -129,6 +143,16 @@ class DeckGenerator
           #{@locked.map { |c| "#{c[:quantity]}x #{c[:name]}" }.join("\n")}
 
           Complète ce deck jusqu'à #{DECK_SIZE} cartes en restant cohérent avec ces cartes.
+        TXT
+      elsif @inspiration.any?
+        <<~TXT
+          ## Deck d'inspiration (construit par le joueur)
+          #{@inspiration.map { |c| "#{c[:quantity]}x #{c[:name]}" }.join("\n")}
+
+          Construis TA PROPRE version de ce deck (#{DECK_SIZE} cartes) : mêmes couleurs, même plan de jeu et même
+          synergie centrale, mais avec tes choix de deckbuilder. Garde les meilleures cartes du joueur, écarte celles
+          qui sont hors-plan ou faibles, ajoute des cartes de la réserve qui servent mieux la synergie, et corrige la
+          base de mana et la courbe. Dans les notes, explique les principales différences avec la version du joueur.
         TXT
       else
         "Construis un deck complet de #{DECK_SIZE} cartes."
@@ -141,7 +165,7 @@ class DeckGenerator
       #{locked_block}
 
       ## Réserve disponible (#{pool.size} cartes)
-      Format : Nom | coût | type | F/E | texte | dispo (exemplaires utilisables en plus des cartes imposées)
+      Format : Nom | coût | type | rareté | F/E | texte | dispo (exemplaires utilisables en plus des cartes imposées)
       #{pool.map { |e, avail| pool_line(e, avail) }.join("\n")}
     TXT
   end
@@ -165,6 +189,7 @@ class DeckGenerator
         next
       end
       slot = deck[e.name] ||= { qty: 0, role: c["role"], locked: false }
+      slot[:category] = c["category"]
       slot[:role] = c["role"] if slot[:locked] && c["role"].present?
       wanted = [c["quantity"].to_i, slot[:qty]].max # la liste de Claude inclut les cartes imposées
       cap = e.is_basic ? Float::INFINITY : [MAX_COPIES, e.available].min
@@ -192,19 +217,29 @@ class DeckGenerator
       cards: deck.filter_map do |name, s|
         next unless s[:qty].positive?
         e = lookup[name.downcase]
-        { name: name, scryfall_id: e.scryfall_id, quantity: s[:qty].to_i, role: s[:role] }
+        { name: name, scryfall_id: e.scryfall_id, quantity: s[:qty].to_i, role: s[:role],
+          category: s[:category] || (e.primary_type == "Land" ? "land" : nil) }
       end
-    }
+    }.then { |r| add_synergy_check(r, data["synergy"], warnings) }
+  end
+
+  # Équilibre activateurs / récompenses calculé sur le deck final (et non sur la parole de Claude).
+  def add_synergy_check(result, synergy, warnings)
+    bal = synergy_balance(result[:cards])
+    if bal[:enablers].positive? && bal[:payoffs] < 6
+      warnings << "Seulement #{bal[:payoffs]} récompense(s) pour #{bal[:enablers]} activateur(s) : " \
+                  "#{bal[:payoff_odds]} % de chances d'en avoir une au tour 4. La synergie sera souvent absente."
+    end
+    result.merge(synergy: (synergy || {}).merge(bal.transform_keys(&:to_s)))
   end
 
   BASIC_FOR = { "W" => "Plains", "U" => "Island", "B" => "Swamp", "R" => "Mountain", "G" => "Forest" }.freeze
 
   def fill_with_basics(deck, missing, lookup)
     pips = Hash.new(0)
+    needed = colors_needed(deck.keys.map { |n| lookup[n.downcase] }) | @colors
     deck.each do |name, s|
-      lookup[name.downcase].mana_cost.to_s.scan(/\{([^}]+)\}/).flatten.each do |sym|
-        sym.split("/").each { |c| pips[c] += s[:qty] if BASIC_FOR.key?(c) }
-      end
+      ManaColors.pips(lookup[name.downcase].mana_cost, needed).each { |c, n| pips[c] += n * s[:qty] }
     end
     @colors.each { |c| pips[c] += 1 } if pips.empty?
     return 0 if pips.empty?

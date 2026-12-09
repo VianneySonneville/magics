@@ -2,7 +2,7 @@ class DecksController < ApplicationController
   before_action :set_deck, only: %i[show edit update destroy duplicate]
 
   def index
-    @decks = Deck.order(updated_at: :desc).includes(deck_cards: :card)
+    @decks = current_profile.decks.order(updated_at: :desc).includes(deck_cards: :card)
   end
 
   def show
@@ -11,7 +11,9 @@ class DecksController < ApplicationController
   end
 
   def new
-    @deck = Deck.new(name: "Nouveau deck", format: "standard")
+    @deck = current_profile.decks.new(name: "Nouveau deck", format: "")
+    # « Ma version » : nouveau deck généré à partir d'un deck existant (ses cartes restent disponibles ici).
+    @variant_of = current_profile.decks.find_by(id: params[:variant_of])
     render :builder
   end
 
@@ -20,7 +22,7 @@ class DecksController < ApplicationController
   end
 
   def create
-    @deck = Deck.new(deck_params)
+    @deck = current_profile.decks.new(deck_params)
     save_deck
   end
 
@@ -37,6 +39,7 @@ class DecksController < ApplicationController
   def duplicate
     copy = @deck.dup
     copy.name = "#{@deck.name} (copie)"
+    copy.analysis = copy.analyzed_at = nil
     copy.save!
     @deck.deck_cards.each { |dc| copy.deck_cards.create!(card_id: dc.card_id, quantity: dc.quantity) }
     redirect_to edit_deck_path(copy), notice: "Copie créée. Attention : les cartes sont maintenant comptées deux fois."
@@ -45,11 +48,12 @@ class DecksController < ApplicationController
   # POST /decks/generate  (JSON)
   def generate
     p = params.permit(:archetype, :format, :tribes, :synergy, :land_count, :extra, :deck_id, colors: [],
-                      locked: %i[name quantity])
+                      locked: %i[name quantity], inspiration: %i[name quantity])
     result = DeckGenerator.new(
       colors: p[:colors], tribes: p[:tribes], synergy: p[:synergy], archetype: p[:archetype],
       format: p[:format], land_count: p[:land_count], extra: p[:extra],
-      locked: p[:locked] || [], exclude_deck_id: p[:deck_id]
+      locked: p[:locked] || [], inspiration: p[:inspiration] || [], exclude_deck_id: p[:deck_id],
+      profile: current_profile
     ).call
     render json: result
   rescue ClaudeRunner::Error => e
@@ -61,9 +65,24 @@ class DecksController < ApplicationController
     p = params.permit(:format, :archetype, :goal, :deck_id, :max_swaps, diagnostics: [], cards: %i[name quantity])
     result = DeckImprover.new(
       cards: p[:cards] || [], format: p[:format], archetype: p[:archetype], diagnostics: p[:diagnostics] || [],
-      goal: p[:goal], deck_id: p[:deck_id], max_swaps: p[:max_swaps].presence || 6
+      goal: p[:goal], deck_id: p[:deck_id], max_swaps: p[:max_swaps].presence || 6,
+      profile: current_profile
     ).call
     render json: result
+  rescue ClaudeRunner::Error => e
+    render json: { error: e.message }, status: :unprocessable_entity
+  end
+
+  # POST /decks/analyze  (JSON) — analyse détaillée ; enregistrée sur le deck s'il existe.
+  def analyze
+    p = params.permit(:format, :archetype, :deck_id, diagnostics: [], cards: %i[name quantity])
+    result = DeckAnalyzer.new(
+      cards: p[:cards] || [], format: p[:format], archetype: p[:archetype], diagnostics: p[:diagnostics] || [],
+      deck_id: p[:deck_id], profile: current_profile
+    ).call
+    deck = current_profile.decks.find_by(id: p[:deck_id])
+    deck&.update_columns(analysis: result[:analysis], analyzed_at: Time.current)
+    render json: result.merge(analyzed_at: deck&.analyzed_at)
   rescue ClaudeRunner::Error => e
     render json: { error: e.message }, status: :unprocessable_entity
   end
@@ -71,7 +90,7 @@ class DecksController < ApplicationController
   private
 
   def set_deck
-    @deck = Deck.find(params[:id])
+    @deck = current_profile.decks.find(params[:id])
   end
 
   def deck_params

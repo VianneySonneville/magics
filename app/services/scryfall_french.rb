@@ -12,14 +12,16 @@ class ScryfallFrench
     "Instant" => "Éphémère", "Sorcery" => "Rituel", "Artifact" => "Artefact", "Enchantment" => "Enchantement"
   }.freeze
 
-  def initialize(force: false, client: ScryfallClient.new, on_progress: nil)
+  # scope : cartes à traiter (par défaut, celles qui n'ont pas encore été vérifiées)
+  def initialize(force: false, client: ScryfallClient.new, on_progress: nil, scope: nil)
     @force = force
+    @scope = scope
     @client = client
     @on_progress = on_progress
   end
 
   def call
-    scope = @force ? Card.all : Card.where(fr_checked_at: nil)
+    scope = @scope || (@force ? Card.all : Card.where(fr_checked_at: nil))
     cards_by_oracle = scope.where.not(oracle_id: nil).group_by(&:oracle_id)
     oracle_ids = cards_by_oracle.keys
     done = translated = 0

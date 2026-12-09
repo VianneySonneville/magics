@@ -1,9 +1,10 @@
 namespace :magics do
-  desc "Importe un export CSV ManaBox puis récupère les cartes sur Scryfall. Usage : bin/rails 'magics:import[chemin.csv]' (ou [chemin.csv,merge])"
-  task :import, %i[file mode] => :environment do |_, args|
+  desc "Importe un export CSV ManaBox puis récupère les cartes sur Scryfall. Usage : bin/rails 'magics:import[chemin.csv]' (ou [chemin.csv,merge,profil])"
+  task :import, %i[file mode profile] => :environment do |_, args|
+    profile = args[:profile].present? ? Profile.find_by!(name: args[:profile]) : Profile.order(:id).first!
     abort "Usage : bin/rails 'magics:import[chemin/vers/export.csv]'" if args[:file].blank?
-    stats = ManaboxImporter.new(File.read(args[:file]), mode: args[:mode] == "merge" ? :merge : :replace).call
-    puts "CSV importé : #{stats[:unique]} cartes uniques, #{stats[:total]} exemplaires."
+    stats = ManaboxImporter.new(File.read(args[:file]), profile: profile, mode: args[:mode] == "merge" ? :merge : :replace).call
+    puts "CSV importé pour #{profile.name} : #{stats[:unique]} cartes uniques, #{stats[:total]} exemplaires."
     Rake::Task["magics:sync"].invoke
   end
 

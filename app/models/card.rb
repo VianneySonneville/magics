@@ -14,7 +14,7 @@ class Card < ApplicationRecord
     "historic" => "Historic", "timeless" => "Timeless", "brawl" => "Brawl"
   }.freeze
 
-  has_one :collection_item, primary_key: :scryfall_id, foreign_key: :scryfall_id
+  has_many :collection_items, primary_key: :scryfall_id, foreign_key: :scryfall_id
   has_many :deck_cards, dependent: :restrict_with_error
 
   scope :basics, -> { where(is_basic: true) }

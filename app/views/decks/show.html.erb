@@ -6,6 +6,9 @@
   </div>
   <div class="row">
     <%= link_to "Modifier", edit_deck_path(@deck), class: "btn btn-primary" %>
+    <%= link_to "✦ Analyser", edit_deck_path(@deck, tab: "ai"), class: "btn", title: "Ouvre l'onglet Claude du deck" %>
+    <%= link_to "✦ Générer ma version", new_deck_path(variant_of: @deck.id), class: "btn",
+                title: "Claude construit sa propre version de ce deck (mêmes couleurs, même synergie)" %>
   </div>
 </div>
 

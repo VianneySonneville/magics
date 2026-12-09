@@ -15,6 +15,10 @@ class ScryfallClient
     post("/cards/collection", { identifiers: scryfall_ids.map { |id| { id: id } } })
   end
 
+  def card(scryfall_id)
+    get("/cards/#{URI.encode_www_form_component(scryfall_id)}")
+  end
+
   def search(query, **params)
     get("/cards/search", { q: query, **params })
   end

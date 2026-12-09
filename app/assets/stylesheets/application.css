@@ -276,3 +276,81 @@ textarea[readonly] { font-family: ui-monospace, monospace; font-size: .85em; }
 .card-tip.tip-out { border-left-color: var(--bad); }
 .card-tip img { width: 100%; border-radius: 10px; display: block; }
 .card-tip div { margin-top: 6px; color: var(--muted); }
+
+/* Ajout manuel de cartes */
+.card-adder { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem .8rem; margin-bottom: .8rem; }
+.card-adder summary { cursor: pointer; color: var(--accent-2); font-weight: 600; }
+.card-adder[open] summary { margin-bottom: .5rem; }
+.card-adder input[type=search] { width: 100%; }
+.add-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: .6rem; max-height: 420px; overflow-y: auto; }
+.add-result { display: flex; gap: .6rem; background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: .5rem; }
+.add-result img { width: 90px; border-radius: 6px; align-self: flex-start; }
+.add-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.add-info small { color: var(--muted); font-size: .78em; }
+.add-info .row { margin-top: auto; padding-top: .3rem; }
+.manual-row { display: flex; align-items: center; gap: .5rem; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.manual-row span { flex: 1; }
+
+/* ---------- Profils ---------- */
+.topbar nav { margin-left: auto; }
+.profile-menu { position: relative; }
+.profile-menu summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: .45rem;
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel);
+}
+.profile-menu summary::-webkit-details-marker { display: none; }
+.profile-menu summary:hover, .profile-menu[open] summary { border-color: var(--accent); }
+.profile-label { color: var(--muted); font-size: .82em; }
+.profile-caret { color: var(--muted); font-size: .8em; }
+.profile-avatar {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--accent); color: #1a1508; font-weight: 700; font-size: .8em; flex: none;
+}
+.profile-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); min-width: 230px; z-index: 40;
+  background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: .5rem; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 2px;
+}
+.profile-pop-title { color: var(--muted); font-size: .8em; padding: .2rem .4rem .4rem; }
+.profile-pop form.button_to { display: block; }
+.profile-item {
+  display: flex; align-items: center; gap: .5rem; width: 100%; padding: .4rem .5rem; border-radius: 6px;
+  background: none; border: 0; color: var(--text); cursor: pointer; font: inherit; text-align: left;
+}
+button.profile-item:hover { background: var(--panel-2); }
+.profile-item.current { background: var(--panel); }
+.profile-new { display: flex; gap: .4rem; margin-top: .4rem; padding-top: .5rem; border-top: 1px solid var(--border); }
+.profile-new input { flex: 1; min-width: 0; }
+
+/* ---------- Analyse de deck ---------- */
+.analysis { display: flex; flex-direction: column; gap: .8rem; }
+.analysis-head { display: flex; gap: .8rem; align-items: center; }
+.analysis-score {
+  flex: none; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 1.35rem; font-weight: 700; border: 3px solid var(--accent);
+}
+.analysis-score.good { border-color: var(--ok); color: var(--ok); }
+.analysis-score.mid { border-color: var(--warn); color: var(--warn); }
+.analysis-score.low { border-color: var(--bad); color: var(--bad); }
+.analysis-arch { font-weight: 600; }
+.analysis h4 { margin: .2rem 0 .3rem; font-size: .95em; color: var(--accent-2); }
+.analysis ul { margin: 0; padding-left: 1.1rem; }
+.analysis li { margin: .15rem 0; }
+.analysis-block { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: .55rem .7rem; }
+.analysis-block .a-title { font-weight: 600; }
+.analysis-cards { display: flex; flex-wrap: wrap; gap: .3rem; margin: .3rem 0; }
+.analysis-cards span {
+  font-size: .82em; padding: 1px 7px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border);
+  cursor: default;
+}
+.analysis-cards span:hover { border-color: var(--accent); }
+.analysis .li-warn::marker { content: "⚠ "; color: var(--warn); }
+.variant-banner {
+  background: #2a2540; border: 1px solid #4b4377; border-radius: 8px; padding: .5rem .8rem; margin: .5rem;
+  font-size: .9em;
+}
+.accent-text { color: var(--accent); }
+.analysis-score { display: flex; flex-direction: column; justify-content: center; align-items: center; line-height: 1; }
+.analysis-score .small { font-size: .5em; opacity: .8; }
+.card-ref { cursor: help; border-bottom: 1px dotted var(--accent); color: var(--text); font-weight: 600; }
+.card-ref:hover { color: var(--accent-2); }

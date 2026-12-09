@@ -4,7 +4,7 @@ class CollectionsController < ApplicationController
   def show
     respond_to do |format|
       format.html
-      format.json { render json: CollectionIndex.new(exclude_deck_id: params[:exclude_deck]).as_json }
+      format.json { render json: CollectionIndex.new(profile: current_profile, exclude_deck_id: params[:exclude_deck]).as_json }
     end
   end
 end

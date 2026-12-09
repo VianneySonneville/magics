@@ -1,19 +1,20 @@
 <section class="hero">
   <div>
-    <h1>Ta collection Arena</h1>
+    <h1>Collection Arena de <span class="accent-text"><%= current_profile.name %></span></h1>
     <p class="muted">Importe ton export ManaBox, construis tes decks de 60 cartes avec les statistiques en direct,
       et laisse Claude générer ou compléter un deck avec les cartes encore disponibles.</p>
   </div>
   <div class="kpis">
     <div class="kpi"><span class="kpi-value"><%= @unique %></span><span class="kpi-label">cartes uniques</span></div>
     <div class="kpi"><span class="kpi-value"><%= @copies %></span><span class="kpi-label">exemplaires</span></div>
-    <div class="kpi"><span class="kpi-value"><%= Deck.count %></span><span class="kpi-label">decks</span></div>
+    <div class="kpi"><span class="kpi-value"><%= @deck_count %></span><span class="kpi-label">decks</span></div>
   </div>
 </section>
 
 <div class="grid-2">
   <section class="panel">
     <h2>Importer un CSV ManaBox</h2>
+    <p class="small muted">Le CSV sera importé dans le profil <b><%= current_profile.name %></b>.</p>
     <p class="muted small">Dans ManaBox : Collection → ⋯ → Exporter → CSV. Le fichier doit contenir la colonne
       <code>Scryfall ID</code>. Les infos de chaque carte (coût, types, rareté, images…) sont ensuite récupérées sur Scryfall.</p>
     <%= form_with url: import_path, multipart: true, class: "stack" do |f| %>
